@@ -2,11 +2,16 @@
 
 Die App ab iOS 17 ist ein zweiter Client für WanderNavi. Beide Clients lesen dieselben Touren, Gruppen und persönlichen Begehungen. Der ausführliche Planer, Fotos, das Stempelbuch und die Verwaltung bleiben in der PWA. Die App öffnet den Webplaner und Touren über die vorhandenen Permalinks. Änderungen an Svelte-Komponenten erscheinen nur in der Web-App.
 
-## Bauen und verbinden
+## Installieren und verbinden
 
-1. Mit Xcode 16 oder neuer `WanderNavi.xcodeproj` öffnen, unter „Signing & Capabilities“ das eigene Team wählen und ein iPhone als Ziel verwenden. Für die Ortung im Hintergrund muss der Modus „Location updates“ aktiv bleiben.
-2. Alternativ baut die GitHub-Action **WanderNavi für iPhone** eine unsignierte IPA als Workflow-Artefakt. ZIP entpacken und die IPA z. B. über SideStore signieren und installieren. Die Action veröffentlicht kein Release und verändert die bestehende Hallo-Welt-Quelle nicht.
-3. Unter **Server** die HTTPS-Domain der WanderNavi-Instanz und bei OIDC den Host von Authentik eintragen. „Speichern und verbinden“ lädt `/api/session`. Die App bietet anschließend die vom Server gemeldete Anmeldemethode an. Aktualisiere die Tourenliste durch Herunterziehen.
+1. Auf GitHub unter **Releases** die gewünschte WanderNavi-Version öffnen und `WanderNavi.ipa` herunterladen. Die IPA ist unsigniert. In SideStore unter **My Apps → +** die Datei zum Signieren und Installieren auswählen.
+2. Unter **Server** die HTTPS-Domain der WanderNavi-Instanz und bei OIDC den Host von Authentik eintragen. „Speichern und verbinden“ lädt `/api/session`. Die App bietet anschließend die vom Server gemeldete Anmeldemethode an. Aktualisiere die Tourenliste durch Herunterziehen.
+
+## App bauen
+
+Für einen eigenen Build mit Xcode 16 oder neuer `WanderNavi.xcodeproj` öffnen, unter „Signing & Capabilities“ das eigene Team wählen und ein iPhone als Ziel verwenden. Für die Ortung im Hintergrund muss der Modus „Location updates“ aktiv bleiben.
+
+Die GitHub-Action **WanderNavi für iPhone** baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases. Die SideStore-Quelle für „Hallo Welt“ bleibt getrennt.
 
 Wer beide Projekte lokal hat, kann die Standardwerte vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `ios-apps/WanderNavi` ausführen.
 

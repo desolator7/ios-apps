@@ -32,6 +32,9 @@ struct ServerSettings: View {
                 Label("Server", systemImage: "network")
             } footer: {
                 Text("Trage die HTTPS-Domain deiner Web-App ein. Für die Anmeldung mit Authentik gib zusätzlich dessen Domain an. Verwende nur vertrauenswürdige Server.")
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Text("Ver. \(version)").font(.caption2).foregroundStyle(.secondary)
+                }
             }
             if busy { ProgressView("Verbinden …") }
             if let error {
