@@ -1,4 +1,8 @@
-# Hallo Welt für SideStore
+# iOS-Apps
+
+[WanderNavi für iPhone](WanderNavi/README.md) nutzt das WanderNavi-Backend für Touren, Geo-Suche und GPX. Die Live-Freigabe in Gruppen erfordert eine separat installierte Servererweiterung.
+
+## Hallo Welt für SideStore
 
 Eine kleine SwiftUI-App für iPhone und iPad ab iOS 16. Sie benötigt keine besonderen Berechtigungen.
 

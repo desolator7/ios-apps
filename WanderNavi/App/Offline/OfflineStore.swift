@@ -1,0 +1,224 @@
+import Combine
+import CryptoKit
+import Foundation
+import ImageIO
+import MapKit
+
+@MainActor
+final class OfflineStore: ObservableObject {
+    @Published private(set) var scope: String?
+    @Published private(set) var packages: [OfflinePackage] = []
+    @Published private(set) var downloadingID: Int?
+    @Published var message: String?
+
+    private var disk: OfflineDisk?
+    private var job: Task<Void, Never>?
+    private var overlays: [Int: MKTileOverlay] = [:]
+    private let source = TopoSource()
+
+    func select(scope: String?) async {
+        guard scope != self.scope else { return }
+        cancel()
+        disk = nil
+        downloadingID = nil
+        packages = []
+        overlays.removeAll()
+        message = nil
+        self.scope = scope
+        guard let scope else { return }
+        let key = SHA256.hash(data: Data(scope.utf8)).map { String(format: "%02x", $0) }.joined()
+        let folder = URL.applicationSupportDirectory.appending(path: "Offline").appending(path: key)
+        let disk = OfflineDisk(directory: folder)
+        self.disk = disk
+        await reload(disk)
+    }
+
+    private func reload(_ disk: OfflineDisk) async {
+        do {
+            let restored = try await disk.restore()
+            let unreadable = await disk.unreadable
+            guard self.disk === disk else { return }
+            packages = restored
+            if unreadable { message = OfflineError.unreadable.localizedDescription }
+        } catch {
+            if self.disk === disk { message = error.localizedDescription }
+        }
+    }
+
+    private var available: Bool {
+        guard downloadingID == nil else {
+            message = "Es läuft bereits ein Kartendownload."
+            return false
+        }
+        guard disk != nil else {
+            message = "Bitte wähle zuerst einen Server."
+            return false
+        }
+        message = nil
+        return true
+    }
+
+    func plan(_ tour: Tour) async -> Int? {
+        guard available, let disk else { return nil }
+        do {
+            let package = try await disk.plan(tour)
+            guard self.disk === disk else { return nil }
+            return package.total - package.count
+        } catch {
+            if self.disk === disk { message = error.localizedDescription }
+            return nil
+        }
+    }
+
+    func save(_ tour: Tour) async {
+        guard available, let disk else { return }
+        downloadingID = tour.id
+        overlays[tour.id] = nil
+        let job = Task { [source] in
+            do {
+                try await disk.download(tour, fetch: { try await source.image($0) }) { package in
+                    await self.update(package, disk: disk)
+                }
+            } catch {
+                if self.disk === disk, !Task.isCancelled { message = error.localizedDescription }
+            }
+            // Account for shared tiles, including after interrupted downloads.
+            await reload(disk)
+            guard self.disk === disk else { return }
+            downloadingID = nil
+            self.job = nil
+        }
+        self.job = job
+        await job.value
+    }
+
+    private func update(_ package: OfflinePackage, disk: OfflineDisk) {
+        guard self.disk === disk else { return }
+        if let index = packages.firstIndex(where: { $0.id == package.id }) {
+            packages[index] = package
+        } else {
+            packages.append(package)
+        }
+    }
+
+    func cancel() {
+        job?.cancel()
+    }
+
+    func delete(_ tour: Tour) async {
+        guard available, let disk else { return }
+        overlays[tour.id] = nil
+        do {
+            try await disk.delete(tour)
+        } catch {
+            if self.disk === disk { message = error.localizedDescription }
+        }
+        await reload(disk)
+    }
+
+    func overlay(for tour: Tour) -> MKTileOverlay? {
+        guard let disk, let package = packages.first(where: { $0.id == tour.id }),
+              package.ready, package.tour.revision == tour.revision else { return nil }
+        if let cached = overlays[tour.id] { return cached }
+        let overlay = TopoOverlay(directory: disk.directory, tiles: package.tiles)
+        overlays[tour.id] = overlay
+        return overlay
+    }
+}
+
+private actor TopoSource {
+    private let session: URLSession
+    private var lastRequest: ContinuousClock.Instant?
+
+    init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 25
+        config.httpAdditionalHeaders = [
+            "User-Agent": "WanderNavi iOS (https://github.com/desolator7/ios-apps)",
+            "Accept": "image/png"
+        ]
+        session = URLSession(configuration: config)
+    }
+
+    func image(_ tile: OfflineTile) async throws -> Data {
+        // Keep the PWA's request interval across cancellations and account changes.
+        if let lastRequest {
+            try await Task.sleep(until: lastRequest.advanced(by: .milliseconds(500)), clock: .continuous)
+        }
+        try Task.checkCancellation()
+        lastRequest = .now
+        let (data, response) = try await session.data(from: tile.url)
+        guard let http = response as? HTTPURLResponse else { throw OfflineError.missing }
+        if http.statusCode == 429 { throw OfflineError.throttled }
+        guard http.statusCode == 200, http.mimeType == "image/png",
+              let image = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetStatus(image) == .statusComplete,
+              let png = CGImageSourceCreateImageAtIndex(image, 0, nil),
+              png.width == 256, png.height == 256 else { throw OfflineError.missing }
+        return data
+    }
+}
+
+private final class TopoOverlay: MKTileOverlay {
+    private let directory: URL
+    private let tiles: Set<OfflineTile>
+
+    init(directory: URL, tiles: [OfflineTile]) {
+        self.directory = directory
+        self.tiles = Set(tiles)
+        super.init(urlTemplate: nil)
+        canReplaceMapContent = true
+        minimumZ = 8
+        maximumZ = tiles.map(\.z).max() ?? 12
+    }
+
+    // Only read the confirmed corridor. Never fetch extra tiles in response to a pan.
+    override func loadTile(at path: MKTileOverlayPath, result: @escaping (Data?, Error?) -> Void) {
+        let tile = OfflineTile(z: path.z, x: path.x, y: path.y)
+        DispatchQueue.global(qos: .userInitiated).async {
+            if tile.z < 12 {
+                result(self.overview(tile), nil)
+            } else if self.tiles.contains(tile) {
+                do {
+                    result(try Data(contentsOf: self.directory.appendingPathComponent(tile.fileName)), nil)
+                } catch {
+                    result(nil, error)
+                }
+            } else {
+                result(nil, nil)
+            }
+        }
+    }
+
+    // Fit long hikes on screen in airplane mode using only the downloaded z12 images.
+    private func overview(_ tile: OfflineTile) -> Data? {
+        guard (8...11).contains(tile.z) else { return nil }
+        let factor = 1 << (12 - tile.z)
+        let children = tiles.filter { $0.z == 12 && $0.x / factor == tile.x && $0.y / factor == tile.y }
+        guard !children.isEmpty,
+              let context = CGContext(data: nil, width: 256, height: 256, bitsPerComponent: 8,
+                                      bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let side = 256 / factor
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                       kCGImageSourceThumbnailMaxPixelSize: side]
+        for child in children {
+            let url = directory.appendingPathComponent(child.fileName)
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            else { continue }
+            let x = child.x % factor, y = factor - 1 - child.y % factor
+            context.draw(image, in: CGRect(x: x * side, y: y * side, width: side, height: side))
+        }
+        let data = NSMutableData()
+        guard let image = context.makeImage(),
+              let destination = CGImageDestinationCreateWithData(data as CFMutableData, "public.png" as CFString, 1, nil)
+        else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
+    }
+}

@@ -1,0 +1,4 @@
+// Optional host names without scheme. Users may configure these on the iPhone.
+WANDER_ORIGIN =
+WANDER_AUTHENTIK =
+#include? "Private.xcconfig"

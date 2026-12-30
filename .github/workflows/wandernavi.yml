@@ -1,0 +1,41 @@
+name: WanderNavi für iPhone
+on:
+  push:
+    paths: ['WanderNavi/**', '.github/workflows/wandernavi.yml']
+  pull_request:
+    paths: ['WanderNavi/**', '.github/workflows/wandernavi.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: WanderNavi
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: swift test
+      - name: iPhone-App bauen und prüfen
+        run: |
+          xcodebuild -project WanderNavi.xcodeproj -target WanderNavi \
+            -configuration Release -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
+          mkdir Payload
+          cp -R "$RUNNER_TEMP/products/WanderNavi.app" Payload/
+          lipo Payload/WanderNavi.app/WanderNavi -verify_arch arm64
+          plutil -extract UIBackgroundModes.0 raw Payload/WanderNavi.app/Info.plist | grep -Fx location
+          zip -qry WanderNavi.ipa Payload
+          unzip -t WanderNavi.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WanderNavi-iPhone
+          path: WanderNavi/WanderNavi.ipa
+          if-no-files-found: error

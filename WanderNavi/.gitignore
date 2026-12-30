@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+__pycache__/
+*.ipa
+*.xcarchive
+Private.xcconfig
+
+# Local-only web integration and deployment files
+/Server/*
+!/Server/configure.py
