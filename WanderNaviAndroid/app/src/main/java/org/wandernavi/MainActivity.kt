@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -136,11 +137,6 @@ open class AccountModel(app: Application): AndroidViewModel(app) {
     }
 }
 
-class WanderModel(app: Application): AccountModel(app) {
-    init { restore() }
-}
-
-@Composable fun Home(m: WanderModel) { Account(m) }
 
 @Composable fun Account(m: WanderModel) {
     val context = LocalContext.current

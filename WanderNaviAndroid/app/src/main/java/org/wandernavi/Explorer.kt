@@ -1,0 +1,175 @@
+package org.wandernavi
+
+import org.json.*
+import java.time.*
+import java.text.Collator
+import java.util.Locale
+import kotlin.math.*
+
+data class Geo(val lat: Double, val lon: Double, val elevation: Double? = null, val seconds: Double? = null) {
+    init { require(lat in -90.0..90.0 && lon in -180.0..180.0) }
+    fun distance(p: Geo): Double {
+        val x = sin(Math.toRadians(p.lat-lat)/2).pow(2) + cos(Math.toRadians(lat))*cos(Math.toRadians(p.lat))*
+            sin(Math.toRadians(p.lon-lon)/2).pow(2)
+        return 12_742_000 * asin(sqrt(x.coerceIn(0.0,1.0)))
+    }
+    fun y() = (1 - asinh(tan(Math.toRadians(lat.coerceIn(-85.05112878,85.05112878)))) / PI)/2
+    fun asJson() = json("lat" to lat,"lon" to lon)
+}
+fun JSONObject.geo() = Geo(getDouble("lat"),getDouble("lon"))
+private fun JSONArray.line() = List(length()) { i ->
+    val p = getJSONArray(i)
+    Geo(p.getDouble(1),p.getDouble(0),p.optDouble(2).takeIf(Double::isFinite),p.optDouble(3).takeIf(Double::isFinite))
+}
+data class Area(val west: Double=-180.0,val south: Double=-85.0,val east: Double=180.0,val north: Double=85.0) {
+    fun list() = listOf(west, south, east, north)
+    operator fun contains(p: Geo) = p.lat in south..north && p.lon in west..east
+    fun crosses(a: Geo,b: Geo): Boolean {
+        var lo=0.0
+        var hi=1.0
+        fun clip(x: Double,y: Double,l: Double,r: Double): Boolean {
+            if (x==y) return x in l..r
+            val start=(l-x)/(y-x)
+            val end=(r-x)/(y-x)
+            lo=max(lo,min(start,end))
+            hi=min(hi,max(start,end))
+            return lo<=hi
+        }
+        return clip(a.lat,b.lat,south,north) && clip(a.lon,b.lon,west,east)
+    }
+}
+enum class Kind { TOUR, PLACE, PIN }
+class Item(val raw: JSONObject,val kind: Kind=Kind.TOUR) {
+    val tour = kind==Kind.TOUR
+    val id = raw.optInt("id")
+    val revision = raw.optInt("revision")
+    val name = raw.str("name").ifBlank { raw.str("category").ifBlank { "Ohne Namen" } }
+    val editable = raw.optBoolean("editable")
+    val center = if (!tour) raw.geo() else null
+    val segments = raw.rows("segments")
+    val stops = raw.rows("waypoints")
+    val detail = raw.has("segments")
+    val lines = if (detail) segments.map { it.getJSONArray("points").line() } else raw.optJSONArray("line")?.let { a ->
+        List(a.length()) { a.getJSONArray(it).line() }
+    }.orEmpty()
+    val navigable = lines.any { it.size>1 }
+    val primary = raw.str("primary")
+    val collected = if (primary.isEmpty()) null else raw.optJSONObject("values")?.optBoolean(primary) ?: false
+    val cover = raw.str("cover").takeIf { id>0 && revision>0 &&
+        Regex("/api/tours/$id/thumbnail[?]v=$revision-(0|[1-9][0-9]*)").matches(it) }
+    val path = if (tour) "/api/tours/$id" else "/api/pois/$id"
+    val location = raw.str("location")
+    val search = listOf(name,location,raw.str("description"),raw.str("category"))
+    val visits = raw.rows("visits")
+    fun intersects(bounds: Area) = center?.let { it in bounds } ?: lines.any { line ->
+        line.any { it in bounds } || (1 until line.size).any { bounds.crosses(line[it-1],line[it]) }
+    }
+    fun years(status: String=""): List<Int> {
+        if (status!="Geplant") {
+            val visits = raw.strings("visit_years").mapNotNull { it.toIntOrNull() }
+            if (visits.isNotEmpty()) return visits
+            raw.str("last_visit").take(4).toIntOrNull()?.let { return listOf(it) }
+        }
+        if (status!="Tourenbuch" && raw.optBoolean("planned"))
+            raw.str("planned_date").take(4).toIntOrNull()?.let { return listOf(it) }
+        val stamp=raw.str("created_at")
+        val year = runCatching { Instant.parse(stamp).atZone(ZoneId.systemDefault()).year }.getOrNull()
+        return listOfNotNull(year ?: stamp.take(4).toIntOrNull())
+    }
+}
+val sports = linkedMapOf("hike" to "Wandern","bike" to "Radfahren","mtb" to "Mountainbike","ebike" to "E-Bike","other" to "Sonstiges")
+val visibility = linkedMapOf("private" to "Privat","group" to "Gruppe","public" to "Öffentlich")
+val sortKeys = linkedMapOf("created_at" to "Erstellt","updated_at" to "Geändert","name" to "Name",
+    "location" to "Region","distance" to "Strecke","ascent" to "Aufstieg","descent" to "Abstieg",
+    "duration" to "Dauer","activity" to "Sportart","planned_date" to "Termin","last_visit" to "Letzte Begehung","completed" to "Begehungen")
+val layers = linkedMapOf("tours" to "Touren","places" to "Orte","photos" to "Fotos","route" to "Aktive Route","track" to "GPX-Spur","group" to "Live-Gruppe")
+val mapNames = listOf("Standard","OpenFreeMap","Satellit","Hybrid","Offline-Topokarte")
+val osm = linkedMapOf(
+    "viewpoint" to "Aussichtspunkte",
+    "summit" to "Gipfel",
+    "mountain-pass" to "Pässe",
+    "water" to "Trinkwasser",
+    "shelter" to "Unterstände",
+    "hut" to "Hütten",
+    "picnic" to "Picknickplätze",
+    "toilets" to "Toiletten",
+    "food-drinks" to "Einkehr",
+    "bakery" to "Bäckereien",
+    "grocery-store" to "Lebensmittel",
+    "hotel" to "Unterkünfte",
+    "campsite" to "Campingplätze",
+    "shower" to "Duschen",
+    "attraction" to "Sehenswürdigkeiten",
+    "climbing" to "Klettern",
+    "barrier" to "Barrieren",
+    "railway-station" to "Bahnhöfe",
+    "bus-stop" to "Bushaltestellen",
+    "tram-stop" to "Straßenbahn",
+    "subway-stop" to "U-Bahn",
+    "ferry" to "Fähren",
+    "bicycle-parking" to "Fahrradstellplätze",
+    "bicycle-rental" to "Fahrradverleih",
+    "bicycle-shop" to "Fahrradläden",
+    "parking" to "Parkplätze",
+    "garage" to "Werkstätten",
+    "gas-station" to "Tankstellen",
+)
+class Options(private val state: JSONObject = JSONObject()) {
+    override fun toString() = state.toString()
+    fun change(key: String,value: Any?) = Options(JSONObject(toString()).put(key,value))
+    fun text(k: String) = state.str(k)
+    fun on(k: String) = state.optBoolean(k,k in listOf("tours","route","track"))
+    fun number(k: String) = state.optInt(k,when(k) {
+        "year" -> -1
+        "osm" -> 12
+        "placeNames" -> 13
+        "tourNames","osmNames" -> 20
+        else -> 0
+    })
+    fun keys(k: String) = text(k).split(',').filter(String::isNotBlank)
+    fun order(guest: Boolean) = keys("order").filter { key ->
+        val field=key.removePrefix("-")
+        field in sortKeys && (!guest || field !in listOf("completed","planned_date","last_visit"))
+    }.distinctBy { it.removePrefix("-") }.ifEmpty { listOf("-created_at") }
+    fun reset() = Options(JSONObject(toString()).apply {
+        listOf("tq","tourArea","year","status","activity","visibility").forEach { remove(it) }
+    })
+    fun matches(item: Item,year: Int=Year.now().value): Boolean {
+        if (item.search.none { it.contains(text(if (item.tour) "tq" else "pq").trim(),true) }) return false
+        if (!item.tour) return (number("category")==0 || item.raw.optInt("category_id")==number("category")) &&
+            (text("stamps").isEmpty() || item.collected==(text("stamps")=="Gesammelt"))
+        for (k in listOf("activity","visibility")) if (text(k).isNotEmpty() && text(k)!=item.raw.str(k)) return false
+        val status = text("status")
+        if (when(status) {
+            "Geplant" -> !item.raw.optBoolean("planned")
+            "Tourenbuch" -> item.raw.optInt("completed")==0
+            "Eigene" -> !item.raw.optBoolean("owner")
+            else -> false
+        }) return false
+        val years=item.years(status)
+        return when(val filter=number("year")) {
+            0 -> true
+            -1 -> years.isEmpty() || years.any { it in year-1..year }
+            else -> years.isEmpty() || filter in years
+        }
+    }
+    fun sorted(items: List<Item>,guest: Boolean): List<Item> {
+        val collator=Collator.getInstance(Locale.GERMAN).apply { strength=Collator.PRIMARY }
+        val fields=order(guest)
+        return items.sortedWith { a,b ->
+            for (field in fields) {
+                val k=field.removePrefix("-")
+                fun value(i: Item) = if (k=="activity") sports[i.raw.str(k)].orEmpty() else i.raw.str(k)
+                val u=value(a)
+                val v=value(b)
+                if (u.isBlank()!=v.isBlank()) return@sortedWith if (u.isBlank()) 1 else -1
+                val cmp=if (k in listOf("distance","ascent","descent","duration","completed"))
+                    a.raw.optDouble(k).compareTo(b.raw.optDouble(k)) else collator.compare(u,v)
+                if (cmp!=0) return@sortedWith if (field.startsWith("-")) -cmp else cmp
+            }
+            b.id.compareTo(a.id)
+        }
+    }
+}
+fun distance(m: Double) = if(m<1000) "${m.roundToInt()} m" else "%.1f km".format(Locale.GERMANY,m/1000)
+fun duration(seconds: Double) = "${seconds.toInt()/3600} h ${seconds.toInt()/60%60} min"
