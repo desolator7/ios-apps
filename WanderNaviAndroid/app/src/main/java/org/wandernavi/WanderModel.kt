@@ -36,6 +36,7 @@ data class Camera(val target: Geo=Geo(51.2,10.4),val zoom: Double=5.0,val width:
 
 class WanderModel(val app: Application): AccountModel(app) {
     var page by mutableStateOf(Page.EXPLORE)
+    var request=JSONObject()
     var selected by mutableStateOf<Item?>(null)
     var active by mutableStateOf<Item?>(null)
     var changing by mutableStateOf<Item?>(null)

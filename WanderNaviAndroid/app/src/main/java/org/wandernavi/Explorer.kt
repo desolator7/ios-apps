@@ -66,7 +66,7 @@ class Item(val raw: JSONObject,val kind: Kind=Kind.TOUR) {
     }
     fun years(status: String=""): List<Int> {
         if (status!="Geplant") {
-            val visits = raw.strings("visit_years").mapNotNull { it.toIntOrNull() }
+            val visits = raw.optJSONArray("visit_years")?.let { a -> List(a.length()) { a.getInt(it) } }.orEmpty()
             if (visits.isNotEmpty()) return visits
             raw.str("last_visit").take(4).toIntOrNull()?.let { return listOf(it) }
         }

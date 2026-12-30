@@ -78,6 +78,13 @@ import kotlin.math.*
         if (m.page!=Page.EXPLORE) m.page=Page.EXPLORE
         else if (m.selected!=null) m.selected=null else m.panel=0f
     }
+    if(m.page==Page.PLANNER) { Planner(m); return }
+    m.changing?.let { next ->
+        AlertDialog(onDismissRequest={m.changing=null},title={Text("Aktive Route wechseln?")},
+            text={Text("Die bisherige Spur bleibt erhalten. Zu „${next.name}“ wechseln?")},
+            confirmButton={TextButton({m.active=next;m.changing=null;m.frame(next);m.panel=0f}){Text("Übernehmen")}},
+            dismissButton={TextButton({m.changing=null}){Text("Bisherige Route behalten")}})
+    }
     if(m.page!=Page.EXPLORE) {
         Column {
             Row(verticalAlignment=Alignment.CenterVertically) {
@@ -139,6 +146,7 @@ import kotlin.math.*
             }
             tab("Touren",Icons.Default.Terrain,!m.placesTab && m.panel>0f) {m.browse(false)}
             tab("Orte",Icons.Default.Place,m.placesTab && m.panel>0f) {m.browse(true)}
+            tab("Planer",Icons.Default.Edit,false) {m.plan()}
         }
     }
 }
@@ -243,6 +251,9 @@ import kotlin.math.*
         if(item.tour) Metrics(item) else {
             Text(listOf(item.raw.str("category"),item.location).filter { it.isNotEmpty() }.joinToString(" · "))
             if (item.collected!=null && m.api?.uid!=null) Action(if (item.collected) "Stempel entfernen" else "Stempel sammeln",Icons.Default.Verified) {m.stamp(item)}
+        }
+        if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(item)}) {
+            Text(if(!item.tour) "Im Planer öffnen" else if(item.editable) "Bearbeiten" else "Kopie planen")
         }
         if(item.raw.str("description").isNotBlank()) Text(item.raw.str("description"))
         if(item.tour) {
