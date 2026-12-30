@@ -1,0 +1,17 @@
+name: WanderNavi Testzuordnung
+on:
+  push:
+    paths: ['WanderNavi/Tests/**', 'WanderNaviAndroid/app/src/*Test/**', 'WanderNaviAndroid/app/src/test/**', 'tests/**', '.github/workflows/parity.yml']
+  pull_request:
+    paths: ['WanderNavi/Tests/**', 'WanderNaviAndroid/app/src/*Test/**', 'WanderNaviAndroid/app/src/test/**', 'tests/**', '.github/workflows/parity.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 tests/check_parity.py

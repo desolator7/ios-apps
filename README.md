@@ -2,6 +2,8 @@
 
 [WanderNavi für iPhone](WanderNavi/README.md) verbindet Karten, Tourenplanung, Fotos und GPX-Aufzeichnung. Die Live-Freigabe in Gruppen erfordert eine separat installierte Servererweiterung.
 
+[WanderNavi für Android](docs/android.md) bietet die entsprechenden Funktionen ab Android 14. Die [gemeinsame Funktionsübersicht](docs/paritaet.md) beschreibt die Umsetzung, Tests und Abnahme beider Apps.
+
 ## Gemeinsame SideStore-Quelle
 
 Öffne in der [neuesten Veröffentlichung](../../releases/latest) die Liste **Assets**. Kopiere die Linkadresse von `apps.json` und füge sie in SideStore unter **Sources → +** ein. Die Quelle enthält WanderNavi und Hallo Welt.
