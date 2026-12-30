@@ -123,6 +123,7 @@ jobs:
           wait "$background" || true
           adb shell am instrument -w -e restart emulator -e class 'org.wandernavi.RestartTest#continueAfterRestart' "$runner" | tee resume.txt
           grep -F 'OK (1 test)' resume.txt
+          if grep -F CalledFromWorkerThreadException map.log; then exit 1; fi
       - if: always()
         uses: actions/upload-artifact@v6
         with:

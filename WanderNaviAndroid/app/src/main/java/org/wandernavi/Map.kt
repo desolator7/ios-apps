@@ -1,6 +1,9 @@
 package org.wandernavi
 
 import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -81,6 +84,9 @@ fun Camera.screen(p: Geo,d: Float)=Offset(
     ((height/2+(p.y()-target.y())*world)*d).toFloat())
 data class Pin(val p: Geo,val symbol: String,val color: Color,val label: String="",val angle: Double?=null,val tap: ()->Unit={})
 data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val dashed: Boolean=false,val item: Item?=null)
+
+// MapLibre requires the Android main looper even when the frame clock is supplied by a test.
+private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineDispatcher().immediate }
 
 @Composable fun TileMap(base: Int, camera: Camera,move: Camera?,pins: List<Pin>,trails: List<Trail>,
     offline: Pair<String,Int>?=null,onMove: (Camera)->Unit,onGesture: ()->Unit={},onError: ()->Unit={},
@@ -173,7 +179,8 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         for(attempt in 0..2) {
             try {
                 val spec=style(base,dark,offline)
-                if(alive.get()) {
+                withContext(mapDispatcher) {
+                    if(!alive.get()) return@withContext
                     if(BuildConfig.DEBUG) android.util.Log.d("WanderMap","Loading style $base")
                     engine.setStyle(Style.Builder().fromJson(spec)) {
                         if(BuildConfig.DEBUG) android.util.Log.d("WanderMap","Loaded style $base")
@@ -189,7 +196,9 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         }
     }
     LaunchedEffect(map,move) {
-        if (move!=null) map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(move.target.lat,move.target.lon),move.zoom))
+        if(move!=null) withContext(mapDispatcher) {
+            if(alive.get()) map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(move.target.lat,move.target.lon),move.zoom))
+        }
     }
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory={view},modifier=Modifier.fillMaxSize())
