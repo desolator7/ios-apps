@@ -80,14 +80,20 @@ class AppTest {
             for(attempt in 0..15) {
                 Thread.sleep(1000)
                 val screen=device.takeScreenshot()
+                var matches=0
                 for(y in screen.height/6..screen.height/2 step 17) {
                     for(x in screen.width/4..screen.width*3/4 step 17) {
                         val pixel=screen.getPixel(x,y)
-                        if(android.graphics.Color.red(pixel) in 48..58 &&
-                            android.graphics.Color.green(pixel) in 165..175 &&
-                            android.graphics.Color.blue(pixel) in 129..139) hasTile=true
+                        // System overlays can dim an emulator screenshot. Compare the tile's
+                        // colour ratios across a large area rather than a single bright pixel.
+                        val green=android.graphics.Color.green(pixel)
+                        val red=android.graphics.Color.red(pixel)
+                        val blue=android.graphics.Color.blue(pixel)
+                        if(green in 60..175 && kotlin.math.abs(red*170-53*green)<4*170 &&
+                            kotlin.math.abs(blue*170-134*green)<4*170) matches++
                     }
                 }
+                hasTile=matches>=80
                 if(hasTile || attempt==15) {
                     File(compose.activity.getExternalFilesDir(null),"offline.png").outputStream().use {
                         screen.compress(Bitmap.CompressFormat.PNG,100,it)

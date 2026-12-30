@@ -39,7 +39,7 @@ private fun vectorStyle(key: String): JSONObject {
     val url="https://tiles.openfreemap.org/styles/$key"
     return transport.newCall(Request.Builder().url(url).build()).execute().use {
         if(!it.isSuccessful) throw java.io.IOException("HTTP ${it.code}")
-        val raw=it.body.string()
+        val raw=requireNotNull(it.body).string()
         val document=JSONObject(raw)
         require(document.has("sources") && document.has("layers"))
         styles[key]=raw

@@ -96,6 +96,7 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
+          timeout 20 adb shell am wait-for-broadcast-idle || true
           adb install -t app-debug.apk
           adb install -t outputs/apk/androidTest/debug/app-debug-androidTest.apk
           app=org.wandernavi.android.debug
