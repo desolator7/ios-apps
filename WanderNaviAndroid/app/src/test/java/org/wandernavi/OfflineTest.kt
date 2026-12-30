@@ -74,4 +74,48 @@ class OfflineTest {
         disk().remove(tour(2))
         assertEquals(0,disk().inventory(tour()).count)
     }
+
+    @Test fun invalidPreviewsAndPendingResultsAreThrottled() = runBlocking {
+        val store=CoverCache(disk())
+        val url=tour().cover!!
+        var calls=0
+        repeat(2) {
+            assertNull(store.load(url,{emptySet()},{true},{false}) {calls++;byteArrayOf(1)})
+        }
+        assertEquals(1,calls)
+        assertFalse(File(disk().covers,url.digest()).exists())
+    }
+    @Test fun concurrentRowsShareOneDownload() = runBlocking {
+        val store=CoverCache(disk())
+        val url=tour().cover!!
+        var calls=0
+        val rows=List(3) {async {
+            store.load(url,{emptySet()},{true},{true}) {delay(15);calls++;byteArrayOf(4)}
+        }}.awaitAll()
+        assertTrue(rows.all { it?.exists()==true })
+        assertEquals(1,calls)
+    }
+    @Test fun lateDownloadCannotWriteAfterAccountSwitch() = runBlocking {
+        val store=CoverCache(disk())
+        val url=tour().cover!!
+        var current=true
+        assertNull(store.load(url,{emptySet()},{current},{true}) {current=false; byteArrayOf(7)})
+        assertFalse(File(disk().covers,url.digest()).exists())
+    }
+    @Test fun newMapPreviewNeverFallsBackToThePreviousPhoto() = runBlocking {
+        val store=CoverCache(disk())
+        val old=tour().cover!!
+        val map=tour(photo=0).cover!!
+        assertNotNull(store.load(old,{setOf(old)},{true},{true}) {byteArrayOf(8)})
+        assertNull(store.load(map,{setOf(map)},{true},{true}) {throw ApiError(202,"In Arbeit")})
+        assertNull(store.load(map,{setOf(map)},{false},{true}) {error("Offline")})
+        assertNull(Item(tour().raw.put("cover",JSONObject.NULL)).cover)
+    }
+    @Test fun updatedSummaryRetainsOverviewAndDropsGallery() {
+        val item=Item(tour().raw.put("photo_info",json("a" to "b")).put("line",JSONArray("[[[10,51],[11,51]]]")))
+        val summary=item.summary()
+        assertFalse(summary.detail || summary.raw.has("photo_info"))
+        assertEquals(item.cover,summary.cover)
+        assertEquals(Geo(51.0,10.0),summary.lines.single().first())
+    }
 }

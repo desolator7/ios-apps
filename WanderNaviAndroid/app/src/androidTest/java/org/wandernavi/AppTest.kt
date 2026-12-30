@@ -54,6 +54,51 @@ class AppTest {
         ctx.deleteDatabase(name)
         Unit
     }
+    @Test fun savedOfflineTileIsActuallyRendered() {
+        val model=compose.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(compose.activity)[WanderModel::class.java]
+        }
+        val tour=Item(org.json.JSONObject("""{"name":"Kacheltest","id":97,"revision":3,
+            "segments":[{"points":[[11.0,51.74],[11.001,51.741]]}]}"""))
+        val image=Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.rgb(53,170,134))
+        val png=java.io.ByteArrayOutputStream().use {out->
+            image.compress(Bitmap.CompressFormat.PNG,100,out)
+            out.toByteArray()
+        }
+        image.recycle()
+        val disk=model.offline.disk
+        try {
+            runBlocking {
+                disk.download(tour,{}) {png}
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {model.offline.restore()}
+            }
+            compose.runOnIdle {model.select(tour)}
+            compose.onNodeWithText("Offline bereit",substring=true).assertExists()
+            val device=InstrumentationRegistry.getInstrumentation().uiAutomation
+            var hasTile=false
+            for(attempt in 0..15) {
+                Thread.sleep(1000)
+                val screen=device.takeScreenshot()
+                for(y in screen.height/6..screen.height/2 step 17) {
+                    for(x in screen.width/4..screen.width*3/4 step 17) {
+                        val pixel=screen.getPixel(x,y)
+                        if(android.graphics.Color.red(pixel) in 48..58 &&
+                            android.graphics.Color.green(pixel) in 165..175 &&
+                            android.graphics.Color.blue(pixel) in 129..139) hasTile=true
+                    }
+                }
+                if(hasTile || attempt==15) {
+                    File(compose.activity.getExternalFilesDir(null),"offline.png").outputStream().use {
+                        screen.compress(Bitmap.CompressFormat.PNG,100,it)
+                    }
+                }
+                screen.recycle()
+                if(hasTile) break
+            }
+            assertTrue("Offline tile was not rendered",hasTile)
+        } finally {disk.remove(tour)}
+    }
     @Test fun renderTourAndOfflineControls() {
         compose.runOnIdle {
             val m=androidx.lifecycle.ViewModelProvider(compose.activity)[WanderModel::class.java]

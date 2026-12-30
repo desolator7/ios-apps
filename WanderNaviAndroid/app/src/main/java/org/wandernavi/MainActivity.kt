@@ -67,7 +67,8 @@ open class AccountModel(app: Application): AndroidViewModel(app) {
             problem = when(e) {
                 is ApiError -> e.message
                 is java.io.IOException -> "Verbindung fehlgeschlagen. Prüfe Internet und Serveradresse."
-                is IllegalArgumentException -> e.message
+                is IllegalArgumentException -> e.message?.takeUnless {it.startsWith("Failed requirement")}
+                    ?: "Prüfe deine Eingaben und den aktuellen Serverstand."
                 else -> "Die Daten konnten nicht verarbeitet werden."
             }
         }

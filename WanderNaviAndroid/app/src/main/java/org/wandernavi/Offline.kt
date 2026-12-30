@@ -145,22 +145,50 @@ private suspend fun tileImage(tile: Tile)=tileLock.withLock {
         image
     }
 }
+/** Keyed by the complete, revision-specific preview URL within one account. */
+class CoverCache(private val disk: OfflineDisk) {
+    private val lock=Mutex()
+    private val pending=mutableMapOf<String,Long>()
+
+    suspend fun load(path: String,pinned: ()->Set<String>,allowed: ()->Boolean,valid: (ByteArray)->Boolean,
+                     fetch: suspend ()->ByteArray): File? = lock.withLock {
+        val file=File(disk.covers,path.digest())
+        if(file.exists()) {
+            file.setLastModified(System.currentTimeMillis())
+            return@withLock file
+        }
+        val now=System.currentTimeMillis()
+        if(!allowed() || (pending[path] ?: 0)>now) return@withLock null
+        val data=try { fetch() } catch (_: java.io.IOException) {null}
+        currentCoroutineContext().ensureActive()
+        if(!allowed()) return@withLock null
+        if(data==null || data.size>256*1024 || !valid(data)) {
+            pending[path]=System.currentTimeMillis()+60000
+            return@withLock null
+        }
+        pending.remove(path)
+        disk.covers.mkdirs()
+        file.atomic(data)
+        disk.trim(pinned())
+        file
+    }
+}
+
 class Offline(private val model: WanderModel) {
     private val lock=Mutex()
-    private val coverLock=Mutex()
     private val root=File(model.app.noBackupFilesDir,"offline")
     var disk=OfflineDisk(root,model.scope)
         private set
     var packs by mutableStateOf<List<Pack>>(emptyList())
     var downloading by mutableStateOf<Int?>(null)
     private var job: Job?=null
-    private val pending=mutableMapOf<String,Long>()
+    private var cache=CoverCache(disk)
     fun find(t: Item?)=packs.firstOrNull { it.tour.id==t?.id && it.tour.revision==t.revision }
     suspend fun restore() {
         job?.cancelAndJoin()
         disk=OfflineDisk(root,model.scope)
         packs=emptyList()
-        pending.clear()
+        cache=CoverCache(disk)
         update(disk)
     }
     private suspend fun update(source: OfflineDisk) {
@@ -205,29 +233,21 @@ class Offline(private val model: WanderModel) {
     }
     suspend fun cover(t: Item): File? {
         val path=t.cover ?: return null
-        val source=disk
-        val server=model.api
+        val source=cache
+        val server=model.api ?: return null
         return withContext(Dispatchers.IO) {
-            coverLock.withLock {
-                val file=File(source.covers,path.digest())
-                if (file.exists()) {file.setLastModified(System.currentTimeMillis()); return@withLock file}
-                if (source!==disk || !model.online || server?.canRead!=true ||
-                    (pending[path] ?: 0)>System.currentTimeMillis()) return@withLock null
-                val data=try { server.bytes(path) } catch (e: java.io.IOException) {
-                    pending[path]=System.currentTimeMillis()+60000
-                    return@withLock null
-                }
-                if(data.size>256*1024 || source!==disk || BitmapFactory.decodeByteArray(data,0,data.size)==null)
-                    return@withLock null
-                source.covers.mkdirs()
-                file.atomic(data)
-                source.trim(packs.mapNotNull { it.tour.cover }.toSet())
-                file
-            }
+            source.load(path,{packs.mapNotNull {it.tour.cover}.toSet()},
+                {source===cache && server===model.api && model.online && server.canRead},
+                {bytes->
+                    val info=BitmapFactory.Options().apply {inJustDecodeBounds=true}
+                    BitmapFactory.decodeByteArray(bytes,0,bytes.size,info)
+                    info.outWidth in 1..2048 && info.outHeight in 1..2048 &&
+                        BitmapFactory.decodeByteArray(bytes,0,bytes.size)!=null
+                }) {server.bytes(path)}
         }
     }
 }
-@Composable fun TourCover(m: WanderModel,t: Item) {
+@Composable fun TourCover(m: WanderModel,t: Item) = key(m.scope,t.cover) {
     val image by produceState<android.graphics.Bitmap?>(null,t.cover,m.scope,m.online) {
         if(t.cover==null) return@produceState
         repeat(2) {

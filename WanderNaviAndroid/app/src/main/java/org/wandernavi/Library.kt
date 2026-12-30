@@ -74,7 +74,12 @@ import kotlin.math.*
 }
 @Composable fun Home(m: WanderModel) {
     LiveEffects(m)
-    if(m.preview.isNotEmpty()) {Preview(m);return}
+    if(m.preview.isNotEmpty()) {
+        androidx.compose.ui.window.Dialog(onDismissRequest={m.preview=emptyList()},
+            properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+            Surface(Modifier.fillMaxSize()) {Preview(m)}
+        }
+    }
     var menu by remember { mutableStateOf(false) }
     BackHandler(m.page!=Page.EXPLORE || m.panel>0f) {
         if (m.page!=Page.EXPLORE) m.page=Page.EXPLORE

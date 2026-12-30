@@ -83,6 +83,7 @@ import java.io.File
     val ctx=LocalContext.current
     val records by remember {tracker.dao.archive()}.collectAsState(initial=emptyList())
     var delete by remember {mutableStateOf<Track?>(null)}
+    var opened by remember {mutableStateOf<String?>(null)}
     var export by remember {mutableStateOf<Track?>(null)}
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri->
         val item=export
@@ -97,6 +98,8 @@ import java.io.File
         items(records,key={it.id}) { t->
             val same=m.scope==t.owner
             val unlocked=t.id!=tracker.uploading
+            TextButton({opened=if(opened==t.id) null else t.id}) {Text(if(opened==t.id) "Karte schließen" else "Spur auf Karte anzeigen")}
+            if(opened==t.id) TrackMap(m,t)
             Text("${t.day} · ${distance(t.totalDistance())} · ${duration(t.elapsed/1000.0)}",style=MaterialTheme.typography.titleMedium)
             t.gapLabel()?.let {Text(it)}
             Text(when {
@@ -140,4 +143,29 @@ import java.io.File
             confirmButton={TextButton({m.launchTask {tracker.edit(item,true)};delete=null}){Text("Löschen")}},
             dismissButton={TextButton({delete=null}){Text("Abbrechen")}})
     }
+}
+
+@Composable private fun TrackMap(m: WanderModel,t: Track) {
+    val fixes by produceState<List<Fix>?>(null,t.id) {value=m.tracker.dao.points(t.id)}
+    val points=fixes ?: return
+    val paths=remember(points,t.gaps) {
+        points.groupBy {it.part}.values.map { line->Trail(line.map {it.point()},pink,4f,true) }+
+            t.gaps.map {Trail(it.line,androidx.compose.ui.graphics.Color(0xFFD86615),4f,true)}
+    }
+    val start=points.firstOrNull() ?: return
+    val end=points.last()
+    val pins=listOf(Pin(start.point(),"S",green),Pin(end.point(),"Z",pink))
+    val pack=m.offline.packs.find {p->p.ready && t.originScope==m.scope &&
+        t.original?.let { JSONObject(it).optInt("id") }==p.tour.id }
+    val base=if(pack!=null && !m.online) 4 else m.option.number("base").coerceIn(0,3)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(270.dp)) {
+        val framed=remember(paths,maxWidth,maxHeight) {
+            Camera(width=maxWidth.value.toDouble(),height=maxHeight.value.toDouble()).fit(paths.flatMap {it.line},18.0)
+        }
+        var camera by remember(framed) {mutableStateOf(framed)}
+        TileMap(base,camera,framed,pins,paths,offline=pack?.let {m.offline.disk.dir.absolutePath to it.zoom},onMove={camera=it})
+        Credits(base)
+    }
+    Text("${t.count} GPS-Punkte · ${paths.size-t.gaps.size} GPS-Abschnitte · ↗ ${t.ascent.toInt()} m",
+        style=MaterialTheme.typography.bodySmall)
 }

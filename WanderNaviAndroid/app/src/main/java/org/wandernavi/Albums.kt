@@ -91,6 +91,14 @@ class Album(val parent: Item,val data: JSONObject,val name: String,val field: St
         return payload(action).put("photo",p.id)
     }
 }
+fun Item.summary(): Item {
+    if(!tour || !detail) return this
+    val excluded=setOf("segments","waypoints","visits","photos","photo_info","original","profile","waypoint_detail")
+    val data=JSONObject()
+    for(key in raw.keys()) if(key !in excluded) data.put(key,raw.get(key))
+    return Item(data)
+}
+
 suspend fun WanderModel.changedAlbum(server: Api,album: Album,result: JSONObject) {
     val item=Item(result,album.parent.kind)
     require(item.id==album.parent.id)
@@ -100,7 +108,7 @@ suspend fun WanderModel.changedAlbum(server: Api,album: Album,result: JSONObject
     if(matches(active) && active?.revision==item.revision) active=item
     if(item.tour) {
         offline.patch(item)
-        if(api===server) tours=tours.map {if(matches(it)) item else it}
+        if(api===server) tours=tours.map {if(matches(it)) item.summary() else it}
     } else places=places.map {if(matches(it)) item else it}
     if(api===server && option.on("photos")) loadPhotos()
 }

@@ -102,6 +102,7 @@ jobs:
           adb logcat -d -b crash > crash.log
           adb logcat -d | grep -Ei 'maplibre|mbgl|failed to load' | tail -100 > map.log || true
           adb exec-out screencap -p > screen.png
+          adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/offline.png . || true
           adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/tour.png .
           grep -E '^OK \([0-9]+ tests?\)' results.txt
       - if: always()
@@ -111,6 +112,7 @@ jobs:
           path: |
             screen.png
             tour.png
+            offline.png
             crash.log
             map.log
             emulator.log

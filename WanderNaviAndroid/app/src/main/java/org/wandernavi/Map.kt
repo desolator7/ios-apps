@@ -304,7 +304,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         Credits(base)
     }
 }
-@Composable private fun BoxScope.Credits(base: Int) {
+@Composable fun BoxScope.Credits(base: Int) {
     val uri=LocalUriHandler.current
     val (label,url)=when(base) {
         2,3 -> "EOxCloudless 2025 · EOX · CC BY-NC-SA 4.0\nModifizierte Copernicus Sentinel-Daten 2025" to "https://cloudless.eox.at/documentation/license"
