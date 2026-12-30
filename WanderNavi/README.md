@@ -6,7 +6,7 @@ Die App ab iOS 17 ist ein zweiter Client für WanderNavi. Beide Clients lesen di
 
 1. In SideStore die [gemeinsame Quelle](../README.md#gemeinsame-sidestore-quelle) hinzufügen und **WanderNavi** installieren. Alternativ auf GitHub unter **Releases** die unsignierte `WanderNavi.ipa` herunterladen und in SideStore unter **My Apps → +** auswählen.
 2. Unter **Server** die Hauptadresse deiner WanderNavi-Web-App eingeben und **Speichern und verbinden** wählen. Die App erkennt die Anmeldemethode automatisch.
-3. Bei **Mit Authentik anmelden** öffnet sich die iOS-Systemanmeldung. Dort die Anmeldung einschließlich eines eventuell geforderten zweiten Faktors abschließen. Für lokale Konten Benutzername und Passwort direkt in der App eingeben.
+3. Bei **Mit Authentik anmelden** kann iOS deine bestehende Authentik-Sitzung in Safari nutzen. Bestätige bei Bedarf den zweiten Faktor. Wenn du dich in WanderNavi abmeldest, bleibt die Authentik-Sitzung in Safari bestehen. Für lokale Konten Benutzername und Passwort direkt in der App eingeben.
 
 ## App bauen
 

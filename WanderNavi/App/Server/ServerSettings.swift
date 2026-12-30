@@ -114,10 +114,10 @@ struct ServerSettings: View {
     private func authenticate(_ url: URL) async throws -> URL {
         if #available(iOS 17.4, *) {
             return try await browser.authenticate(using: url, callback: .customScheme(AppLoginAttempt.scheme),
-                                                  preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
+                                                  preferredBrowserSession: .shared, additionalHeaderFields: [:])
         }
         return try await browser.authenticate(using: url, callbackURLScheme: AppLoginAttempt.scheme,
-                                              preferredBrowserSession: .ephemeral)
+                                              preferredBrowserSession: .shared)
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
