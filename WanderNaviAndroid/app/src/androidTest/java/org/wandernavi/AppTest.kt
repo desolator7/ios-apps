@@ -23,6 +23,12 @@ class AppTest {
         compose.onNodeWithText("Planer").performClick()
         compose.onNodeWithText("Server und Anmeldung").assertIsDisplayed()
     }
+    @Test fun offlineHelpIsAvailableWithoutAnAccount() {
+        compose.onNodeWithContentDescription("Menü").performClick()
+        compose.onNodeWithText("Hilfe").performClick()
+        compose.onNodeWithText("Nach einem Abbruch weitergehen").performScrollTo().performClick()
+        compose.onNodeWithText("Valhalla",substring=true).performScrollTo().assertIsDisplayed()
+    }
     @Test fun databaseRestoresTrackAndPointTogether() = runBlocking {
         val ctx=compose.activity.applicationContext
         val name="instrumentation.db"
@@ -57,7 +63,7 @@ class AppTest {
         }
         compose.onNodeWithText("Live navigieren").assertIsDisplayed()
         compose.onNodeWithText("Offline sichern").assertExists()
-        Thread.sleep(3500)
+        Thread.sleep(12000)
         val device=InstrumentationRegistry.getInstrumentation().uiAutomation
         val file=File(compose.activity.getExternalFilesDir(null),"tour.png")
         val bitmap=device.takeScreenshot()

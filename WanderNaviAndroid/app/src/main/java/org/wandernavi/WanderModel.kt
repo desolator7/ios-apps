@@ -26,7 +26,7 @@ data class Camera(val target: Geo=Geo(51.2,10.4),val zoom: Double=5.0,val width:
         val right=points.maxOf { Math.IEEEremainder(it.lon-ref,360.0) }
         val top=points.minOf { it.y() }
         val bottom=points.maxOf { it.y() }
-        val scale=minOf((width-86).coerceAtLeast(80.0)/((right-left)/360).coerceAtLeast(1e-8),
+        val scale=minOf((width-140).coerceAtLeast(80.0)/((right-left)/360).coerceAtLeast(1e-8),
             (height-104).coerceAtLeast(80.0)/(bottom-top).coerceAtLeast(1e-8))
         return copy(Geo(latitude((top+bottom)/2),Math.IEEEremainder(ref+(left+right)/2,360.0)),
             kotlin.math.log2(scale/512).coerceIn(1.0,limit))
@@ -115,14 +115,15 @@ class WanderModel(val app: Application): AccountModel(app) {
         set(if (places) "places" else "tours",true)
     }
     fun center(p: Geo,zoom: Double=15.0) { move=camera.copy(target=p,zoom=zoom.coerceIn(1.0,19.0)) }
-    fun frame(item: Item) {
+    fun frame(item: Item,height: Double=camera.height) {
         following=false
-        move=camera.fit(item.lines.flatten()+item.stops.map { it.geo() }+listOfNotNull(item.center))
+        move=camera.copy(height=height).fit(item.lines.flatten()+item.stops.map { it.geo() }+listOfNotNull(item.center))
     }
     fun select(item: Item) {
         detailJob?.cancel()
+        val previous=panel
         selected=item; page=Page.EXPLORE; panel=.44f; placesTab=!item.tour
-        frame(item)
+        frame(item,camera.height/(1-previous)*(1-panel))
         loading=false
         if (!item.tour || item.detail || !online) return
         val server=api ?: return

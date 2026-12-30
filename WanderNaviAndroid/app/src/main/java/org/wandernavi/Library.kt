@@ -95,6 +95,7 @@ import kotlin.math.*
             }
             when(m.page) {
                 Page.SERVER->Account(m)
+                Page.HELP->Help()
                 Page.ARCHIVE->Archive(m)
                 Page.PHOTOS->Gallery(m)
                 Page.PEOPLE->Group(m)
@@ -121,6 +122,7 @@ import kotlin.math.*
                     }
                     DropdownMenuItem({Text("Offline-Karten")},{open(Page.OFFLINE)})
                     DropdownMenuItem({Text("Server und Anmeldung")},{open(Page.SERVER)})
+                    DropdownMenuItem({Text("Hilfe")},{open(Page.HELP)})
                     DropdownMenuItem({Text("Aktualisieren")},{menu=false;m.refresh()},enabled=m.api!=null)
                 }
             }

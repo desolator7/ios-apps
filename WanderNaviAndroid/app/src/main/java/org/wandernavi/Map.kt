@@ -120,7 +120,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         view.getMapAsync { engine ->
             engine.uiSettings.apply {
                 isRotateGesturesEnabled=false; isTiltGesturesEnabled=false
-                isCompassEnabled=false; isLogoEnabled=false
+                isCompassEnabled=false; isLogoEnabled=false; isAttributionEnabled=false
             }
             engine.setMaxZoomPreference(19.0)
             fun changed() {
@@ -256,8 +256,10 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         item.stops.filter { it.str("role")!="shape" }.forEach { stop ->
             pins.add(Pin(stop.geo(),"•",navy,stop.str("name")) { m.select(Item(stop,Kind.PIN)) })
         }
-        item.lines.firstOrNull()?.firstOrNull()?.let { pins.add(Pin(it,"S",green){m.select(item)}) }
-        item.lines.lastOrNull()?.lastOrNull()?.let { pins.add(Pin(it,"Z",Color(0xffb42a50)){m.select(item)}) }
+        val start=item.lines.firstOrNull()?.firstOrNull()
+        val end=item.lines.lastOrNull()?.lastOrNull()
+        if(start!=null) pins.add(Pin(start,"S",green) {m.select(item)})
+        if(end!=null && (start==null || start.distance(end)>5)) pins.add(Pin(end,"Z",Color(0xffb42a50)) {m.select(item)})
     }
     if(o.on("track")) {
         val trace=remember(m.tracker.current?.count,m.tracker.current?.id) {

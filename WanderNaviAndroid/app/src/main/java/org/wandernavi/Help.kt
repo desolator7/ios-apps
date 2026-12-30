@@ -1,0 +1,68 @@
+package org.wandernavi
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+
+@Composable private fun Topic(title: String,icon: ImageVector,answer: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable {expanded=!expanded}
+            .semantics {stateDescription=if(expanded) "Geöffnet" else "Geschlossen"}
+            .padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
+            Icon(icon,null,tint=MaterialTheme.colorScheme.primary)
+            Text(title,Modifier.weight(1f).padding(horizontal=12.dp),style=MaterialTheme.typography.titleSmall)
+            Icon(if(expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,null)
+        }
+        if(expanded) Text(answer,Modifier.padding(bottom=18.dp),style=MaterialTheme.typography.bodyMedium)
+        HorizontalDivider()
+    }
+}
+
+@Composable fun Help() {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=18.dp,vertical=10.dp)) {
+        Text("Hilfe",style=MaterialTheme.typography.headlineSmall)
+        @Composable fun section(title: String) {
+            Text(title,Modifier.padding(top=22.dp,bottom=6.dp).semantics {heading()},
+                style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
+        }
+        section("Vor dem Start")
+        Topic("Mit WanderNavi verbinden",Icons.Default.Login,
+            "Öffne „Server und Anmeldung“ im Menü. Gib die HTTPS-Adresse deiner WanderNavi-Web-App ein und tippe auf „Speichern und verbinden“. Bei Authentik öffnet sich die Anmeldung im Browser. Für ein lokales Konto gibst du deine Zugangsdaten direkt in der App ein.")
+        Topic("Touren und Orte finden",Icons.Default.Tune,
+            "Öffne „Touren“ und tippe neben der Suche auf den Filter. Anfangs siehst du dieses und letztes Jahr. Wähle „Alle Jahre“ für ältere Touren. Du kannst mehrere Sortierkriterien kombinieren. Die Reihenfolge bleibt beim Zurücksetzen der Filter erhalten.\n\nUnter „Orte“ kannst du nach Kategorie und Stempelstatus filtern. Ziehe die Leiste über der Liste nach oben, um mehr zu sehen.")
+        Topic("Karte offline mitnehmen",Icons.Default.Download,
+            "Öffne die Tour und tippe auf „Offline sichern“. Lass die App beim Laden geöffnet. Unter „Offline-Karten“ kannst du einen unterbrochenen Download fortsetzen. Prüfe vor dem Start im Flugmodus, ob die Strecke und die Topokarte sichtbar sind. Die Karte deckt nur den Bereich entlang der Tour ab.")
+        section("Unterwegs")
+        Topic("Navigieren oder frei aufzeichnen",Icons.Default.Navigation,
+            "Wähle bei einer Tour „Live navigieren“. Für eine freie GPX-Aufzeichnung tippe ohne aktive Tour auf den Aufnahmeknopf rechts unten. Erlaube den genauen Standort und Benachrichtigungen. Die Aufzeichnung läuft bei gesperrtem Bildschirm weiter. Mit „Pause“ und „Weiter“ trennst du zwei Abschnitte.")
+        Topic("Nach einem Abbruch weitergehen",Icons.Default.Restore,
+            "Öffne die App und tippe auf „Weiter“. Sobald wieder ein GPS-Punkt vorliegt, schickt WanderNavi die beiden Endpunkte der Lücke an deinen angemeldeten Server. Valhalla schätzt den Weg dazwischen. Ohne Netz, Anmeldung oder passende Route ergänzt die App eine Luftlinie. Die orange Linie ist eine Schätzung und steht als eigener Abschnitt in der GPX-Datei. Eine bewusste Pause bleibt offen.")
+        Topic("Abstand und Richtung prüfen",Icons.Default.Explore,
+            "Der Pfeil zeigt deine Blickrichtung. Wenn du von der Route abweichst, führt die gestrichelte Linie zum nächsten Punkt auf der geplanten Strecke. Tippe auf die Entfernungsangabe, um beide Punkte auf der Karte zu sehen.")
+        Topic("Unterwegs umplanen",Icons.Default.Edit,
+            "Öffne im Menü „Live-Route bearbeiten“. Dafür brauchst du eine Verbindung zum Server. Speichere die Änderungen im Planer und bestätige den Wechsel der aktiven Route. Die bisherige Aufzeichnung bleibt erhalten.")
+        Topic("Standort mit der Gruppe teilen",Icons.Default.Groups,
+            "Tippe während der Aufzeichnung auf „Live teilen“ und wähle eine Gruppe. Nur diese Gruppe sieht deinen Standort. Bei einer Pause oder beim Beenden stoppt die Freigabe. Bei Netzverlust kann der letzte Standort noch bis zu zwei Minuten sichtbar bleiben. Die Funktion erfordert das Servermodul wanderlive.")
+        section("Nach der Tour")
+        Topic("GPX sichern und zuordnen",Icons.Default.Terrain,
+            "Beende die Aufnahme mit dem Stoppknopf. Du kannst die Spur einer neuen oder einer freien Begehung zuordnen oder lokal behalten. Bestätigte Uploads holt die App mit demselben Konto nach.\n\nUnter „GPX-Aufzeichnungen“ kannst du die Datei teilen oder sichern. Lokale Aufzeichnungen sind für alle Benutzer dieses Geräts sichtbar. Exportiere wichtige Spuren vor der Deinstallation.")
+        Topic("Fotos und Titelbild auswählen",Icons.Default.Photo,
+            "Öffne „Fotos“ in den Details einer Tour oder eines Ortes. Wähle das Ziel für deine Bilder. Bei einer Tour kannst du auch einen Wegpunkt oder eine eigene Begehung wählen. Ein Foto der Tour oder einer Begehung kannst du bei eigenen Touren als Vorschaubild festlegen.")
+        Topic("Fotos in der Nähe finden",Icons.Default.MyLocation,
+            "Wähle die Bibliothek des Servers oder deines Geräts und den Suchradius. Für die Suche entlang einer Route braucht die App Zugriff auf die Position der Fotos. Wenn du nur einzelne Bilder freigibst, durchsucht die App nur diese Auswahl. Beim Hochladen kannst du die GPS-Daten der Kopie weglassen.")
+        Text("Ver. ${BuildConfig.VERSION_NAME}",Modifier.padding(vertical=18.dp),
+            color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.labelSmall)
+    }
+}

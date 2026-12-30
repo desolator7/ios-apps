@@ -90,11 +90,17 @@ jobs:
           kill -0 "$pid"
           timeout 240 adb wait-for-device
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell wm size 720x1560
+          adb shell wm density 280
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
           adb shell input keyevent 82
           adb install -t app-debug.apk
           adb install -t outputs/apk/androidTest/debug/app-debug-androidTest.apk
           adb shell am instrument -w org.wandernavi.android.debug.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
           adb logcat -d -b crash > crash.log
+          adb logcat -d | grep -Ei 'maplibre|mbgl|failed to load' | tail -100 > map.log || true
           adb exec-out screencap -p > screen.png
           adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/tour.png .
           grep -E '^OK \([0-9]+ tests?\)' results.txt
@@ -106,5 +112,6 @@ jobs:
             screen.png
             tour.png
             crash.log
+            map.log
             emulator.log
             results.txt
