@@ -98,13 +98,30 @@ jobs:
           adb shell input keyevent 82
           adb install -t app-debug.apk
           adb install -t outputs/apk/androidTest/debug/app-debug-androidTest.apk
-          adb shell am instrument -w org.wandernavi.android.debug.test/androidx.test.runner.AndroidJUnitRunner | tee results.txt
+          app=org.wandernavi.android.debug
+          runner=$app.test/androidx.test.runner.AndroidJUnitRunner
+          adb shell am instrument -w -e class org.wandernavi.AppTest "$runner" | tee results.txt
           adb logcat -d -b crash > crash.log
           adb logcat -d | grep -Ei 'maplibre|mbgl|failed to load' | tail -100 > map.log || true
           adb exec-out screencap -p > screen.png
           adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/offline.png . || true
           adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/tour.png .
           grep -E '^OK \([0-9]+ tests?\)' results.txt
+          for permission in ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION POST_NOTIFICATIONS; do
+            adb shell pm grant "$app" "android.permission.$permission"
+          done
+          adb shell am instrument -w -e restart emulator -e class 'org.wandernavi.RestartTest#startInBackground' "$runner" > start.txt &
+          background=$!
+          for attempt in {1..75}; do
+            if adb shell run-as "$app" cat files/restart-test 2>/dev/null | grep -Eq "^[0-9a-f-]{36}"; then break; fi
+            if ! kill -0 "$background" 2>/dev/null; then cat start.txt; exit 1; fi
+            sleep 1
+          done
+          adb shell run-as "$app" cat files/restart-test 2>/dev/null | grep -Eq "^[0-9a-f-]{36}"
+          adb shell am force-stop "$app"
+          wait "$background" || true
+          adb shell am instrument -w -e restart emulator -e class 'org.wandernavi.RestartTest#continueAfterRestart' "$runner" | tee resume.txt
+          grep -F 'OK (1 test)' resume.txt
       - if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -117,3 +134,5 @@ jobs:
             map.log
             emulator.log
             results.txt
+            start.txt
+            resume.txt

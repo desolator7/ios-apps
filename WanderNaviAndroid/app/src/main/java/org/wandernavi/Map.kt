@@ -31,15 +31,27 @@ val pink=Color(0xffee4163)
 val blue=Color(0xff1676eb)
 val green=Color(0xff168c64)
 
+// Only public, unmodified style documents are shared. A hybrid style gets its own copy.
+private val styles=java.util.concurrent.ConcurrentHashMap<String,String>()
+private fun vectorStyle(key: String): JSONObject {
+    val cached=styles[key]
+    if(cached!=null) return JSONObject(cached)
+    val url="https://tiles.openfreemap.org/styles/$key"
+    return transport.newCall(Request.Builder().url(url).build()).execute().use {
+        if(!it.isSuccessful) throw java.io.IOException("HTTP ${it.code}")
+        val raw=it.body.string()
+        val document=JSONObject(raw)
+        require(document.has("sources") && document.has("layers"))
+        styles[key]=raw
+        document
+    }
+}
+
 private suspend fun style(base: Int,dark: Boolean,offline: Pair<String,Int>?): String = withContext(Dispatchers.IO) {
     val vector=base==0 || base==1 || base==3
     val style=if(vector) {
         val key=when { base==0 -> "bright"; dark || base==3 -> "dark"; else -> "liberty" }
-        val url="https://tiles.openfreemap.org/styles/$key"
-        transport.newCall(Request.Builder().url(url).build()).execute().use {
-            check(it.isSuccessful)
-            JSONObject(it.body!!.string())
-        }
+        vectorStyle(key)
     } else json("version" to 8, "sources" to json(),"layers" to JSONArray())
     val all=style.rows("layers")
     val ordered=JSONArray()
@@ -78,6 +90,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
     val density=LocalDensity.current.density
     val dark=isSystemInDarkTheme()
     val view=remember { MapLibre.getInstance(context); MapView(context).also { it.onCreate(null) } }
+    val alive=remember(view) {java.util.concurrent.atomic.AtomicBoolean(true)}
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     val update by rememberUpdatedState(onMove)
     val gesture by rememberUpdatedState(onGesture)
@@ -109,6 +122,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         }
     }
     DisposableEffect(view,lifecycle) {
+        alive.set(true)
         val observer=LifecycleEventObserver { _,event -> when(event) {
             Lifecycle.Event.ON_START -> view.onStart()
             Lifecycle.Event.ON_RESUME -> view.onResume()
@@ -118,6 +132,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         } }
         lifecycle.addObserver(observer)
         view.getMapAsync { engine ->
+            if(!alive.get()) return@getMapAsync
             engine.uiSettings.apply {
                 isRotateGesturesEnabled=false; isTiltGesturesEnabled=false
                 isCompassEnabled=false; isLogoEnabled=false; isAttributionEnabled=false
@@ -139,18 +154,29 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
             changed()
         }
         onDispose {
+            alive.set(false)
             lifecycle.removeObserver(observer)
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) view.onPause()
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) view.onStop()
             view.onDestroy()
         }
     }
-    LaunchedEffect(map,base,dark,offline) {
+    var retry by remember {mutableIntStateOf(0)}
+    var failed by remember {mutableStateOf(false)}
+    LaunchedEffect(map,base,dark,offline,retry) {
         val engine=map ?: return@LaunchedEffect
-        try {
-            val spec=style(base,dark,offline)
-            engine.setStyle(Style.Builder().fromJson(spec))
-        } catch(e: CancellationException) { throw e } catch(e: Exception) { error() }
+        failed=false
+        for(attempt in 0..2) {
+            try {
+                val spec=style(base,dark,offline)
+                if(alive.get()) engine.setStyle(Style.Builder().fromJson(spec))
+                return@LaunchedEffect
+            } catch(e: CancellationException) {throw e}
+            catch(e: Exception) {
+                if(attempt<2) delay(1000L shl attempt)
+                else if(alive.get()) { failed=true;error() }
+            }
+        }
     }
     LaunchedEffect(map,move) {
         if (move!=null) map?.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(move.target.lat,move.target.lon),move.zoom))
@@ -194,6 +220,9 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
                 } else label(pin.symbol,p+Offset(0f,4*density),12f,Color.White)
                 if(pin.label.isNotEmpty()) label(pin.label.take(35),p-Offset(0f,16*density),12f,navy,true)
             }
+        }
+        if(failed) FilledTonalButton({retry++},Modifier.align(Alignment.TopCenter).padding(10.dp)) {
+            Text("Karte erneut laden")
         }
     }
 }
@@ -284,7 +313,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
     }
     Box(Modifier.fillMaxSize()) {
         TileMap(base,m.camera,m.move,pins,trails,pack?.let {m.offline.disk.dir.absolutePath to it.zoom},onMove={m.camera=it},onGesture={m.following=false;m.move=null},
-            onError={m.hint="Karte konnte nicht geladen werden."; if(base!=0)m.set("base",0)},onTrail=m::select)
+            onTrail=m::select)
         Column(Modifier.align(Alignment.CenterEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             @Composable fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector,title: String,click: ()->Unit) {
                 FilledTonalIconButton(click,Modifier.size(42.dp),shape=MaterialTheme.shapes.medium,
