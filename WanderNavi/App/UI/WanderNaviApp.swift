@@ -42,6 +42,11 @@ enum WanderTheme {
     static let position = Color(uiColor: rgb(0x1676eb))
     static let mapStart = Color(uiColor: rgb(0x168c64))
     static let mapGoal = Color(uiColor: rgb(0xb42a50))
+    static let overview = Color(uiColor: rgb(0x8a59bc))
+    static let place = Color(uiColor: rgb(0x5c6670))
+    static let collected = Color(uiColor: rgb(0x168458))
+    static let check = Color(uiColor: rgb(0x08658c))
+    static let osm = Color(uiColor: rgb(0x0b76a7))
 }
 
 extension View {

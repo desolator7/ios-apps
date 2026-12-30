@@ -110,7 +110,7 @@ struct RecordingStore {
         return try readJournal(in: active)
     }
 
-    private func readJournal(in folder: URL, endedAt: Date? = nil) throws -> Recording {
+    private func readJournal(in folder: URL) throws -> Recording {
         let url = journal(folder)
         var data = try Data(contentsOf: url)
         // A crash mid-write may leave one uncommitted line. Don't discard earlier fixes.
@@ -137,7 +137,7 @@ struct RecordingStore {
             case let .point(point): item.append(point)
             }
         }
-        if let endedAt { item.finish(at: endedAt) } else { item.recover() }
+        item.recover()
         return item
     }
 
@@ -159,14 +159,8 @@ struct RecordingStore {
     }
 
     func load(_ item: Recording) throws -> Recording {
-        guard item.points.count != item.pointCount, let end = item.endedAt else { return item }
-        var full = try readJournal(in: archive(item.id), endedAt: end)
-        guard full.id == item.id, full.pointCount == item.pointCount else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-        full.upload = item.upload
-        full.startedTour = item.startedTour
-        return full
+        guard item.points.count != item.pointCount, item.endedAt != nil else { return item }
+        return try item.restoringPoints(from: readJournal(in: archive(item.id)))
     }
 
     func export(_ item: Recording) throws -> URL {

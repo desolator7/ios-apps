@@ -200,6 +200,16 @@ final class MapSurface: UIView, MKMapViewDelegate, MLNMapViewDelegate, UIGesture
         if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
         return MKOverlayRenderer(overlay: overlay)
     }
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        // OpenMapTiles uses name:de and name_de. Keep road shields and numbers intact.
+        for case let layer as MLNSymbolStyleLayer in style.layers {
+            let field = layer.text.mgl_jsonExpressionObject
+            let expression = String(describing: field)
+            guard expression.contains("name_en") || expression.contains("name:en") else { continue }
+            let localized: [Any] = ["coalesce", ["get", "name:de"], ["get", "name_de"], ["get", "name"], field]
+            layer.text = NSExpression(mglJSONObject: localized)
+        }
+    }
     func mapViewRegionIsChanging(_ mapView: MLNMapView) { redraw() }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { redraw(); report() }
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
@@ -265,7 +275,7 @@ private final class MapInk: UIView {
             icon.draw(in: CGRect(x: center.x-w/2, y: center.y-h/2, width: w, height: h))
         }
         if let item { targets.append((center,item)) }
-        if done { badge(CGPoint(x: center.x+r*0.8, y: center.y-r*0.8), "checkmark", .systemGreen, size: 15) }
+        if done { badge(CGPoint(x: center.x+r*0.8, y: center.y-r*0.8), "checkmark", UIColor(WanderTheme.check), size: size * 0.62) }
         if let label, !label.isEmpty { caption(label, at: CGPoint(x: center.x, y: center.y+r+2)) }
     }
 
@@ -309,8 +319,8 @@ private final class MapInk: UIView {
                         if anchor == nil && bounds.contains(point) { anchor = point }
                     }
                 }
-                let color = tour.completed > 0 ? UIColor(WanderTheme.mapStart) : UIColor(red: 0.54, green: 0.35, blue: 0.74, alpha: 1)
-                stroke(path, color.withAlphaComponent(0.85), width: 3.5)
+                let color = tour.completed > 0 ? UIColor(WanderTheme.mapStart) : UIColor(WanderTheme.overview)
+                stroke(path, color.withAlphaComponent(0.82), width: 3.5)
                 paths.append((path.cgPath, tour.id))
                 if let anchor, zoom >= settings.tourNames { caption(tour.name, at: anchor) }
             }
@@ -323,8 +333,8 @@ private final class MapInk: UIView {
                     if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
                 }
                 let dash = active.isStraight(index)
-                stroke(path, UIColor(WanderTheme.routeOutline), width: 8, dashed: dash)
-                stroke(path, UIColor(WanderTheme.gold), width: 5, dashed: dash)
+                stroke(path, UIColor(WanderTheme.routeOutline), width: 7, dashed: dash)
+                stroke(path, UIColor(WanderTheme.gold), width: 4, dashed: dash)
                 paths.append((path.cgPath, active.id))
             }
         }
@@ -338,20 +348,19 @@ private final class MapInk: UIView {
             }
             stroke(path, UIColor(WanderTheme.track), width: 4, dashed: true)
         }
+        let markerScale = 0.5 + 0.5 * min(1, max(0, (windowState.zoom - 6) / 8))
         if zoom >= settings.osmZoom {
             for p in data.nearby {
                 let layer = PlaceLayer.layers.first { $0.id == p.category }
-                badge(project(p.lat,p.lon), layer?.symbol ?? "mappin", UIColor(WanderTheme.waypoint),
-                      label: zoom >= settings.osmNames ? p.name : nil, item: .location(p), size: 23)
+                badge(project(p.lat,p.lon), layer?.symbol ?? "mappin", UIColor(WanderTheme.osm),
+                      label: zoom >= settings.osmNames ? p.name : nil, item: .location(p), size: 26 * markerScale)
             }
         }
         if settings.places && zoom >= settings.placeZoom {
             for p in data.places {
-                let hex = UInt32(p.color.dropFirst(), radix: 16) ?? 0xb34c37
-                let color = UIColor(red: CGFloat(hex >> 16)/255, green: CGFloat((hex >> 8) & 255)/255,
-                                    blue: CGFloat(hex & 255)/255, alpha: 1)
+                let color = UIColor(p.collected == true ? WanderTheme.collected : WanderTheme.place)
                 badge(project(p.lat,p.lon), p.symbol, color, label: zoom >= settings.placeNames ? p.name : nil,
-                      item: .place(p.id), done: p.collected == true)
+                      item: .place(p.id), size: 26 * markerScale, done: p.collected == true)
             }
         }
         if settings.route, let tour = data.active {

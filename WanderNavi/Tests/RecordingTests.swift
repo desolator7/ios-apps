@@ -161,7 +161,9 @@ final class RecordingTests: XCTestCase {
         try store.update(queued)
         XCTAssertNil(try store.history().first?.pendingUpload(for: scope))
         XCTAssertEqual(try store.load(queued).gpx(), originalGPX)
-        XCTAssertEqual(try store.load(queued).summary, queued)
+        let replayed = try store.load(queued)
+        XCTAssertEqual(replayed.summary, queued)
+        XCTAssertEqual(replayed.duration(at: epoch.addingTimeInterval(60)), 5)
     }
 
     func testIsolatedPointsAreNeverAnUploadableTrack() {

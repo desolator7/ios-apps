@@ -183,6 +183,16 @@ struct Recording: Identifiable, Hashable, Codable {
         return copy
     }
 
+    // The summary records the actual pause time even if a crash or write failure
+    // left no pause event in the journal. Only rehydrate the missing point data.
+    func restoringPoints(from journal: Recording) throws -> Recording {
+        guard id == journal.id, startedAt == journal.startedAt, pointCount == journal.points.count,
+              segmentStarts == journal.segmentStarts else { throw CocoaError(.fileReadCorruptFile) }
+        var copy = self
+        copy.points = journal.points
+        return copy
+    }
+
     func gpx() -> Data {
         let timestamp = ISO8601DateFormatter()
         timestamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

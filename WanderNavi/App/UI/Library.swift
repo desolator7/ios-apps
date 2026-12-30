@@ -283,7 +283,10 @@ struct ResultsDrawer: View {
 
     @ViewBuilder private var tourFilters: some View {
         Picker("Status", selection: $model.settings.status) {
-            ForEach(["Alle","Geplant","Absolviert","Meine"], id: \.self) { Text($0) }
+            Text("Alle").tag("Alle")
+            Text("Geplant").tag("Geplant")
+            Text("Tourenbuch").tag("Absolviert")
+            Text("Eigene").tag("Meine")
         }.pickerStyle(.segmented)
         Picker("Zeitraum", selection: $model.settings.year) {
             Text("Dieses und letztes Jahr").tag(-1)
@@ -414,8 +417,9 @@ struct Layers: View {
                 Stepper("Tourennamen · \(model.settings.tourNames)", value: $model.settings.tourNames, in: 0...20)
                 Stepper("Orte · \(model.settings.placeZoom)", value: $model.settings.placeZoom, in: 0...19)
                 Stepper("Ortsnamen · \(model.settings.placeNames)", value: $model.settings.placeNames, in: 0...20)
-                Stepper("OSM-Orte · \(model.settings.osmZoom)", value: $model.settings.osmZoom, in: 10...19)
+                Stepper("OSM-Orte · \(model.settings.osmZoom)", value: $model.settings.osmZoom, in: 0...19)
                 Stepper("OSM-Namen · \(model.settings.osmNames)", value: $model.settings.osmNames, in: 0...20)
+                Text("0 bedeutet immer sichtbar, 20 blendet die Namen aus.").font(.caption)
             }.wanderRow()
             Section("OpenStreetMap") {
                 Button("Auswahl aufheben") { model.settings.osm.removeAll() }
