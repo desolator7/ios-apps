@@ -11,6 +11,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @Published private(set) var location: CLLocation?
     @Published var message: String?
     @Published var finished: Recording?
+    private(set) var finishedNavigation = false
     @Published private(set) var transmitting: UUID?
 
     private let manager = CLLocationManager()
@@ -111,7 +112,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
     }
 
-    func finish() {
+    func finish(navigation: Bool) {
         waitingForPermission = false
         pause()
         guard let current else { return }
@@ -119,6 +120,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             if let completed = try store.finish(current, at: Date()) {
                 recordings.insert(completed, at: 0)
                 // Archive before presenting choices. An interrupted sheet cannot lose a track.
+                finishedNavigation = navigation
                 finished = completed
             } else {
                 message = "Es gab noch keine GPS-Punkte zum Speichern."

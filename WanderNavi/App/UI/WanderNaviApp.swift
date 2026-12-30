@@ -108,7 +108,15 @@ struct WanderNaviApp: App {
     }
 }
 
+extension Tour {
+    var hasNavigableRoute: Bool { lines.contains { $0.count > 1 } }
+}
+
 enum Units {
+    static func gap(_ meters: Double) -> String {
+        meters < 1000 ? "\(Int(meters.rounded())) m" : km(meters)
+    }
+
     static func km(_ meters: Double) -> String {
         (meters / 1000).formatted(.number.precision(.fractionLength(2))) + " km"
     }
@@ -162,7 +170,7 @@ struct Home: View {
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Fertig") { connection = false } } }
                 }
             }
-            .sheet(item: $recorder.finished) { item in RecordingFinish(summary: item) }
+            .sheet(item: $recorder.finished) { item in RecordingFinish(summary: item, navigation: recorder.finishedNavigation) }
             .task(id: [server.scope, server.signedIn ? "in" : nil, phase == .active ? "active" : nil]) {
                 if phase == .active { await recorder.retryPending(using: server) }
             }
@@ -191,8 +199,16 @@ struct Dashboard: View {
     @State private var course = Course([])
     @State private var along: Double?
     @State private var offCourse = false
+    @State private var deviation: Course.Match?
     @AppStorage("courseSession") private var session = ""
     @AppStorage("courseDistance") private var distance = 0.0
+
+    private var navigation: Bool { recorder.current != nil && model.active?.hasNavigableRoute == true }
+
+    private var startRoute: Tour? {
+        if let selected = model.selected { return selected.isDetail ? selected : nil }
+        return model.active
+    }
 
     private var courseSession: String {
         guard let id = recorder.current?.id, let scope = server.scope, let tour = model.active else { return "" }
@@ -216,8 +232,11 @@ struct Dashboard: View {
 
     private var visible: Bool { model.planner == nil && phase == .active }
     private var allTours: [Tour] {
-        if !model.online || server.tours.isEmpty { return local.map(\.tour) }
-        return server.tours
+        if server.tours.isEmpty { return local.map(\.tour) }
+        if model.online { return server.tours }
+        let saved = local.map(\.tour)
+        let ids = Set(saved.map(\.id))
+        return saved + server.tours.filter { !ids.contains($0.id) }
     }
 
     private var mapTours: [Tour] {
@@ -304,8 +323,28 @@ struct Dashboard: View {
         .onChange(of: model.settings) { _,_ in model.saveSettings() }
         .onChange(of: model.active.map { "\($0.id)/\($0.revision)" }) { _,_ in configureCourse() }
         .onChange(of: recorder.location) { _,fix in locate(fix) }
+        .onChange(of: recorder.isRecording) { _,running in
+            if running && model.active?.hasNavigableRoute == true {
+                model.fix = nil
+                model.following = true
+                model.window.zoom = max(15, model.window.zoom)
+                locate(recorder.location)
+            } else if !running {
+                model.following = false
+                deviation = nil
+                offCourse = false
+            }
+        }
+        .task(id: recorder.location?.timestamp) {
+            guard let stamp = recorder.location?.timestamp else { return }
+            do { try await Task.sleep(for: .seconds(max(0, 30 + stamp.timeIntervalSinceNow))) }
+            catch { return }
+            guard stamp == recorder.location?.timestamp else { return }
+            deviation = nil
+            offCourse = false
+        }
         .onChange(of: recorder.current?.id) { _,id in
-            if id == nil { session = ""; model.following = false; along = nil; offCourse = false }
+            if id == nil { session = ""; model.following = false; along = nil; offCourse = false; deviation = nil }
             else { configureCourse() }
         }
         .task(id: "\(model.refreshID)-\(model.online)-\(model.settings.photos)") {
@@ -339,6 +378,10 @@ struct Dashboard: View {
             .accessibilityLabel("Menü")
             if server.origin == nil || (!server.signedIn && server.session?.publicRead == false) {
                 Button("Anmelden") { connection = true }.font(.headline)
+            } else if navigation {
+                Label(recorder.isRecording ? "Live-Navigation" : "Pausiert", systemImage: "location.north.fill")
+                    .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(WanderTheme.accent)
             } else {
                 Text("WanderNavi").font(.headline).lineLimit(1).minimumScaleFactor(0.75)
             }
@@ -369,10 +412,10 @@ struct Dashboard: View {
                     Link("OpenFreeMap · OpenMapTiles · © OpenStreetMap", destination: URL(string: "https://openfreemap.org/")!)
                         .font(.caption2)
                 }
-                ResultsDrawer(model: model, connect: { connection = true },
+                ResultsDrawer(model: model, connect: { connection = true }, allTours: allTours,
                               tours: model.settings.tourArea ? tours.filter { model.window.contains($0) } : tours,
                               places: model.settings.placeArea ? places.filter { model.window.contains(lat: $0.lat, lon: $0.lon) } : places,
-                              progress: along, open: open, record: start, plan: plan)
+                              progress: along, open: open, navigate: start, plan: plan)
                     .frame(height: min(height, max(44, detent)), alignment: .top)
                     .clipped()
                     .background(WanderTheme.surface)
@@ -382,10 +425,12 @@ struct Dashboard: View {
     }
 
     private func map(tours: [Tour], places: [MapPlace]) -> some View {
-        let position = [recorder.location, model.fix].compactMap { $0 }.max { $0.timestamp < $1.timestamp }?.coordinate
+        let position = recorder.location ?? model.fix
         let content = MapContentState(settings: model.settings, tours: tours, places: places, nearby: model.nearby,
                                       photos: model.photos(tours, places), people: model.people, active: model.active,
-                                      recording: recorder.current, position: position, pin: model.pin)
+                                      recording: recorder.current, position: position,
+                                      compass: visible && model.sheet == nil && !connection,
+                                      deviation: deviation, pin: model.pin)
         return ExplorerMap(base: base, tiles: base == .topo ? tiles : nil, window: model.window, move: model.move,
                            content: content, changed: model.changed, picked: pick) {
             model.settings.base = .apple
@@ -394,6 +439,15 @@ struct Dashboard: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 6) {
+                if let deviation, let fix = recorder.location, navigation {
+                    Button { revealGap(deviation, from: fix) } label: {
+                        Label("\(Units.gap(deviation.offset)) Luftlinie zur Route", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                            .font(.caption.bold()).lineLimit(2)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .foregroundStyle(WanderTheme.night).background(WanderTheme.gold, in: Capsule())
+                            .shadow(color: .black.opacity(0.15), radius: 3)
+                    }.accessibilityHint("Standort und nächsten Routenpunkt zusammen anzeigen")
+                }
                 if !model.online { badge(tiles != nil ? "Offline · Topokarte" : "Offline · keine Topokarte") }
                 else if let hint = model.hint ?? model.layerHint { badge(hint) }
                 if let route = model.active, recorder.current == nil {
@@ -426,6 +480,15 @@ struct Dashboard: View {
         }.clipped()
     }
 
+    private func revealGap(_ gap: Course.Match, from fix: CLLocation) {
+        model.level = 0
+        model.following = false
+        model.settings.route = true
+        let start = RoutePoint(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude)
+        model.window.fitDeviation(from: start, to: gap.nearest)
+        model.move += 1
+    }
+
     private func badge(_ title: String) -> some View {
         Text(title).font(.caption.bold()).lineLimit(2).padding(.horizontal, 12).padding(.vertical, 7)
             .foregroundStyle(WanderTheme.paper).background(WanderTheme.night.opacity(0.88), in: Capsule())
@@ -443,12 +506,14 @@ struct Dashboard: View {
                     .frame(maxWidth: .infinity, minHeight: 46)
             }
             if recorder.current == nil && model.planner == nil {
-                Button {
-                    start(model.selected?.isDetail == true ? model.selected : model.active)
-                } label: {
-                    Image(systemName: "record.circle.fill").font(.title2).foregroundStyle(WanderTheme.night)
+                let liveRoute = startRoute?.hasNavigableRoute == true
+                Button { start(startRoute) } label: {
+                    Image(systemName: liveRoute ? "location.north.fill" : "record.circle.fill")
+                        .font(.title2).foregroundStyle(WanderTheme.night)
                         .frame(width: 46, height: 46).background(WanderTheme.gold, in: Circle())
-                }.accessibilityLabel("GPX-Aufzeichnung starten").disabled(model.loading != nil || model.selected?.isDetail == false)
+                }
+                .accessibilityLabel(liveRoute ? "Live navigieren" : "GPX-Aufzeichnung starten")
+                .disabled(model.loading != nil || model.selected?.isDetail == false)
             }
         }.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
             .padding(.horizontal, 8).padding(.vertical, 5).background(WanderTheme.bar)
@@ -577,7 +642,7 @@ struct Dashboard: View {
 
     private func recorderBar(_ recording: Recording) -> some View {
         VStack(spacing: 5) {
-            if model.planner == nil, vertical != .compact, let route = model.active {
+            if model.planner == nil, vertical != .compact, let route = model.active, route.hasNavigableRoute {
                 HStack {
                     Button(route.name) { open(route) }.font(.subheadline.bold()).lineLimit(1)
                     Spacer()
@@ -597,7 +662,8 @@ struct Dashboard: View {
                         if course.duration > 0 {
                             let remain = course.remaining(at: along ?? 0)
                             Text(Units.time(remain))
-                            if recorder.isRecording && !offCourse {
+                            if recorder.isRecording, !offCourse, let fix = recorder.location,
+                               Course.acceptsFix(accuracy: fix.horizontalAccuracy, age: fix.timestamp.timeIntervalSinceNow) {
                                 Text("· " + Date().addingTimeInterval(remain).formatted(date: .omitted, time: .shortened))
                             }
                         }
@@ -624,11 +690,12 @@ struct Dashboard: View {
                        systemImage: recorder.isRecording ? "pause.fill" : "play.fill") {
                     if recorder.isRecording { recorder.pause() } else { recorder.resume() }
                 }.frame(width: 44, height: 44).background(WanderTheme.control, in: Circle())
-                Button("Beenden", systemImage: "stop.fill") { stop = true }
+                Button(navigation ? "Live-Navigation beenden" : "Aufzeichnung beenden", systemImage: "stop.fill") { stop = true }
                     .foregroundStyle(WanderTheme.error).frame(width: 44, height: 44)
                     .background(WanderTheme.control, in: Circle())
-                    .confirmationDialog("Aufzeichnung beenden?", isPresented: $stop, titleVisibility: .visible) {
-                        Button("Beenden") { recorder.finish() }
+                    .confirmationDialog(navigation ? "Live-Navigation beenden?" : "Aufzeichnung beenden?",
+                                        isPresented: $stop, titleVisibility: .visible) {
+                        Button("Beenden") { recorder.finish(navigation: navigation) }
                     } message: { Text("Die Live-Freigabe endet. Danach kannst du die GPX zuordnen, unzugeordnet speichern oder verwerfen.") }
             }.labelStyle(.iconOnly)
         }.padding(.horizontal, 12).padding(.vertical, 6).wanderPanel()
@@ -644,12 +711,16 @@ struct Dashboard: View {
     }
 
     private func locate(_ fix: CLLocation?) {
-        guard let fix else { return }
+        deviation = nil
+        offCourse = false
+        guard let fix, recorder.isRecording,
+              Course.acceptsFix(accuracy: fix.horizontalAccuracy, age: fix.timestamp.timeIntervalSinceNow) else { return }
         if model.following && model.planner == nil {
             model.center(fix.coordinate.latitude, fix.coordinate.longitude, zoom: model.window.zoom)
         }
         guard let match = course.project(lat: fix.coordinate.latitude, lon: fix.coordinate.longitude, previous: along) else { return }
-        offCourse = match.offset > max(50, fix.horizontalAccuracy)
+        offCourse = match.isOffCourse(accuracy: fix.horizontalAccuracy)
+        if match.showsDeviation(accuracy: fix.horizontalAccuracy) { deviation = match }
         if !offCourse {
             along = match.distance
             if !courseSession.isEmpty && (session != courseSession || abs(distance - match.distance) > 5) {

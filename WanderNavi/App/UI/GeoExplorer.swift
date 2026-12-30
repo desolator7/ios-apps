@@ -362,7 +362,10 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 route = try await server.detail(tour.id)
             } catch {
                 guard token == selection else { return }
-                guard let local else { message = error.localizedDescription; return }
+                guard let local else {
+                    message = online ? error.localizedDescription : "Für die Navigation ohne Netz musst du diese Tour vorher offline sichern."
+                    return
+                }
                 route = local
             }
         }

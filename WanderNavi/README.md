@@ -12,7 +12,7 @@ Mit WanderNavi ab iOS 17 kannst du auf dem iPhone Touren planen, Karten offline 
 
 Tippe auf der Karte oder in der Liste auf eine Tour oder einen Ort. Die Details öffnen sich am unteren Bildschirmrand. Ziehe die Leiste nach oben, um mehr zu sehen, oder nach unten, um Platz für die Karte zu schaffen.
 
-- Unter **Touren** kannst du nach Region, Status, Zeitraum, Aktivität und Sichtbarkeit filtern. Für ältere Touren wähle **Alle Jahre**. Die Voreinstellung umfasst dieses und letztes Jahr.
+- Unter **Touren** findest du die Suche und die Auswahlfelder für Status, Sichtbarkeit, Sportart und Jahr. Für ältere Touren wähle **Alle Jahre**. Die Voreinstellung umfasst dieses und letztes Jahr. Du kannst mehrere Sortierkriterien kombinieren, etwa Region und dann Strecke. **Alle Filter zurücksetzen** behält die Sortierung bei.
 - Unter **Orte** kannst du nach Kategorie und Stempeln filtern. Bei Orten mit Stempelfeld kannst du deinen Stempel direkt in den Details sammeln oder entfernen. **Nur im Kartenausschnitt** begrenzt die jeweilige Liste auf den sichtbaren Bereich.
 - **Ort suchen** findet über den WanderNavi-Server Adressen und Ortsnamen ab drei Zeichen. Tippe auf einen Treffer, um ihn auf der Karte zu sehen, und wähle bei Bedarf **Im Planer öffnen**.
 - Unter **Karten und Ebenen** wählst du Apple Karten, Satellit, Hybrid, OpenFreeMap oder die Offline-Topokarte. Touren, Orte, Fotos, aktive Route, GPX-Spur und Live-Gruppe kannst du einzeln einblenden. Lege fest, ab welcher Zoomstufe Touren, Orte und Namen erscheinen. Die 28 OpenStreetMap-Kategorien umfassen unter anderem Trinkwasser, Hütten und Bahnhöfe.
@@ -25,20 +25,22 @@ Entwürfe bleiben auf dem iPhone, getrennt nach Server und Konto. Die App und de
 
 ## Offline unterwegs
 
+Die App speichert geladene Vorschaubilder der Tourenliste getrennt nach Server und Konto. Sie verwendet dafür bis zu 8 MiB. Gesicherte Touren behalten ihre Vorschau zusätzlich. Fehlt das Bild, zeigt die App den Streckenverlauf oder ein Bergsymbol. Nach einem Neustart ohne Netz stehen die offline gesicherten Touren bereit.
+
 Öffne die Tour und wähle **Offline sichern**. Lass die App geöffnet, bis **Offline bereit** erscheint. Das Paket enthält die Tour mit Höhenprofil und Wegpunkten sowie die Topokarte für rund 500 m auf jeder Seite der Route. Fotos, Ortssuche und Planer brauchen eine Verbindung. Du kannst den Download pausieren, fortsetzen oder das Paket entfernen.
 
 Im Menü unter **Offline-Karten** findest du die gespeicherten Touren. Ohne Netz zeigt die App bei einer aktiven, gesicherten Tour automatisch die Topokarte. Prüfe vor dem Aufbruch im Flugmodus, ob die Strecke und der gewünschte Kartenausschnitt verfügbar sind.
 
-## Aufzeichnen und GPX zuordnen
+## Live navigieren und GPX zuordnen
 
-1. Wähle in den Tourdetails **GPX für diese Tour aufzeichnen** oder tippe unten rechts auf die Aufnahmetaste. Ohne aktive Route startest du eine freie Aufzeichnung. Erlaube den genauen Standort beim Verwenden der App.
-2. Die aktive Route ist goldgelb, Luftlinien sind gestrichelt. Die pink gestrichelte Linie zeigt deine aufgezeichnete Spur. Im Hochformat siehst du die verbleibende Strecke, das nächste benannte Zwischenziel und bei vorhandenen Zeitangaben die geschätzte Ankunft. Über **Live-Route bearbeiten** kannst du unterwegs umplanen. Deine bisherige Spur bleibt erhalten.
+1. Öffne eine Tour mit Route und tippe auf **Live navigieren**. Erlaube den genauen Standort beim Verwenden der App. Die Karte folgt deinem Standort. Der Pfeil am Standort zeigt die Blickrichtung des iPhones. Fehlt ein Kompasswert, kann die App beim Gehen die Bewegungsrichtung anzeigen. Die Navigation zeichnet deine Spur als GPX auf. Ohne aktive Route startest du unten rechts eine freie Aufzeichnung.
+2. Die Route ist goldgelb, die aufgezeichnete Spur pink gestrichelt. Bei einer Abweichung verbindet eine dunkelrote gestrichelte Linie deinen Standort mit dem nächsten Punkt der Route. Tippe auf die Entfernung, um beide Punkte zu sehen. Die Linie zeigt die Luftlinie und sagt nichts über die Begehbarkeit des Geländes aus. Im Hochformat siehst du die verbleibende Strecke, das nächste benannte Zwischenziel und bei vorhandenen Zeitangaben die geschätzte Ankunft. Über **Live-Route bearbeiten** kannst du unterwegs umplanen. Deine bisherige Spur bleibt erhalten.
 3. Beim Beenden schlägt die App die Tour vom Start der Aufzeichnung vor. Du kannst eine andere Tour wählen, eine Begehung ohne Track ergänzen oder eine neue Begehung anlegen. Eine neue Begehung entfernt die Tour aus **Geplant**. Prüfe Tour und Konto und bestätige die Zuordnung.
 4. Ohne Verbindung merkt die App die Übertragung für dasselbe Konto vor. Im Menü unter **GPX-Aufzeichnungen** kannst du den Status prüfen, die Übertragung erneut versuchen oder abbrechen. Bei geänderter Route oder bereits belegter Begehung wähle **Zuordnung prüfen**.
 
 Mit **GPX unzugeordnet speichern** bleibt der Track auf dem iPhone. Unter **GPX-Aufzeichnungen** kannst du ihn später einer Tour zuordnen oder mit **GPX teilen oder sichern** exportieren.
 
-**Live-Gruppe** zeigt aktuelle Positionen. Zum Senden während der Aufzeichnung wählst du eine Gruppe und bestätigst die Freigabe. Die GPX-Datei bleibt privat. Der Link zur Gruppenansicht enthält keine Koordinaten und erfordert eine Anmeldung. Auf dem Webserver muss das separat bereitgestellte Modul `wanderlive` installiert sein.
+**Live-Gruppe** zeigt aktuelle Positionen. Zum Senden während der Aufzeichnung wählst du eine Gruppe und bestätigst die Freigabe. Die Gruppe erhält deinen Standort mit der GPS-Genauigkeit. Blickrichtung und GPX-Datei bleiben privat. Der Link zur Gruppenansicht enthält keine Koordinaten und erfordert eine Anmeldung. Auf dem Webserver muss das separat bereitgestellte Modul `wanderlive` installiert sein.
 
 ## Fotos
 
@@ -83,8 +85,8 @@ Offline-Pakete enthalten Routendetails und Kartenbilder, getrennt nach Server un
 
 Vor der ersten Wanderung auf einem iPhone testen.
 
-1. Die Anmeldung einmal abbrechen, anschließend erneut starten und mit dem vorgesehenen zweiten Faktor abschließen. Eine Tour aus der PWA öffnen und offline laden. App im Flugmodus neu öffnen und Karte, Wegpunkte und Höhen prüfen.
-2. Aufzeichnen, Gerät mehrere Minuten sperren, weiterlaufen. Pausieren, Standort wechseln, fortsetzen und beenden. Im GPX-Export sollen zwei Abschnitte ohne Verbindung über die Pause stehen.
+1. Die Anmeldung einmal abbrechen, anschließend erneut starten und mit dem vorgesehenen zweiten Faktor abschließen. Eine Tour aus der PWA öffnen und offline laden. App im Flugmodus neu öffnen und Vorschaubild, Karte, Wegpunkte und Höhen prüfen.
+2. **Live navigieren** starten. Im Stand das iPhone drehen und den Richtungspfeil prüfen. Neben der Route die gestrichelte Linie und die Entfernung prüfen, dann auf die Entfernung tippen. Gerät mehrere Minuten sperren, weiterlaufen. Pausieren, Standort wechseln, fortsetzen und beenden. Im GPX-Export sollen zwei Abschnitte ohne Verbindung über die Pause stehen.
 3. Die GPX im Flugmodus zuordnen. Die Verbindung wiederherstellen und die Begehung in der Web-App prüfen. Abmelden und ein anderes Konto testen.
 4. Eine Gruppe freigeben. Mit einem Mitglied, einem fremden Konto und ohne Anmeldung vergleichen. Pause, Widerruf, Entzug der Gruppe und Netzverlust prüfen. Standortfreigabe erfordert Netz und ist kein Notrufsystem.
 5. Einen Ort suchen, im Planer öffnen und eine Tour speichern. Während einer Aufzeichnung eine andere Tour ansehen und prüfen, ob die aktive Route bis zur Bestätigung erhalten bleibt.

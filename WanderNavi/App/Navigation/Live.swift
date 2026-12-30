@@ -13,6 +13,36 @@ struct GroupPosition: Decodable, Identifiable {
 struct LiveHandle: Decodable { let handle: UUID }
 struct LiveReply: Decodable { let ok: Bool }
 
+enum Compass {
+    /// Clockwise degrees from north. Keep the result unwrapped so a pointer can cross north smoothly.
+    static func direction(previous: Double?, trueHeading: Double? = nil, magneticHeading: Double? = nil,
+                          headingAccuracy: Double? = nil, course: Double? = nil, speed: Double? = nil) -> Double? {
+        func valid(_ value: Double?) -> Double? {
+            guard let value, (0...360).contains(value) else { return nil }
+            return value
+        }
+        let heading: Double?
+        if let headingAccuracy, headingAccuracy.isFinite, headingAccuracy >= 0 {
+            heading = valid(trueHeading) ?? valid(magneticHeading)
+        } else {
+            heading = nil
+        }
+        let raw: Double
+        if let heading {
+            raw = heading
+        } else if let speed, speed.isFinite, speed >= 1, let course = valid(course) {
+            raw = course
+        } else {
+            return nil
+        }
+        guard let previous, previous.isFinite else { return raw }
+        // Match the PWA's smoothing factor and shortest arc, including 359° ↔ 0°.
+        let delta = (raw - previous.truncatingRemainder(dividingBy: 360) + 540)
+            .truncatingRemainder(dividingBy: 360) - 180
+        return previous + delta * 0.32
+    }
+}
+
 /// Position on a polyline. A gap between segments is never a walkable edge.
 struct Course {
     private struct Edge {
@@ -26,10 +56,27 @@ struct Course {
     private(set) var duration = 0.0
     private var destinations: [(Double, String)] = []
     private static let meters = 111_195.08
+    private static let validAccuracy = 0.0...100.0
 
     struct Match {
+        /// Progress can prefer a recently followed leg at a crossing.
         let distance: Double
+        /// The connector always uses the closest point, regardless of the progress leg.
         let offset: Double
+        let nearest: RoutePoint
+
+        /// A visual hint may appear before the PWA's off-course limit freezes progress.
+        func showsDeviation(accuracy: Double) -> Bool {
+            isOffCourse(accuracy: accuracy) || (Course.validAccuracy.contains(accuracy) && offset >= max(15, 2 * accuracy))
+        }
+
+        func isOffCourse(accuracy: Double) -> Bool {
+            Course.validAccuracy.contains(accuracy) && offset > max(50, accuracy)
+        }
+    }
+
+    static func acceptsFix(accuracy: Double, age: TimeInterval) -> Bool {
+        validAccuracy.contains(accuracy) && abs(age) <= 30
     }
 
     init(_ lines: [[RoutePoint]], durations: [Double?] = [], total: Double = 0, stops: [TourWaypoint] = []) {
@@ -90,25 +137,40 @@ struct Course {
     }
 
     func project(lat: Double, lon: Double, previous: Double?, minimum: Double = 0) -> Match? {
-        var match: Match?
-        var nearest = Double.infinity
+        guard (-90...90).contains(lat), (-180...180).contains(lon) else { return nil }
+        var match: (distance: Double, offset: Double)?
+        var nearest: (offset: Double, edge: Edge, fraction: Double)?
         for edge in edges {
             let x = (lon - edge.start.longitude).remainder(dividingBy: 360) * edge.scale
             let y = (lat - edge.start.latitude) * Self.meters
             let along = min(1, max(0, (x * edge.dx + y * edge.dy) / (edge.length * edge.length)))
             let offset = hypot(x - along * edge.dx, y - along * edge.dy)
-            guard offset <= nearest + 10 else { continue }
             let distance = edge.at + along * edge.length
             // At a crossing or return leg prefer the last confirmed stretch.
             if distance + 0.1 < minimum { continue }
-            nearest = min(nearest, offset)
-            if let best = match, best.offset <= nearest + 10 {
+            if offset < (nearest?.offset ?? .infinity) { nearest = (offset, edge, along) }
+            guard let nearest, offset <= nearest.offset + 10 else { continue }
+            if let best = match, best.offset <= nearest.offset + 10 {
                 if let previous {
                     if abs(previous - best.distance) <= abs(previous - distance) { continue }
                 } else if best.offset <= offset + 0.1 { continue }
             }
-            match = Match(distance: distance, offset: offset)
+            match = (distance, offset)
         }
-        return match
+        guard let nearest, let match else { return nil }
+        let edge = nearest.edge
+        let latitude = edge.start.latitude + nearest.fraction * edge.dy / Self.meters
+        let longitude = edge.start.longitude + (edge.scale == 0 ? 0 : nearest.fraction * edge.dx / edge.scale)
+        let point = RoutePoint(latitude: latitude, longitude: longitude.remainder(dividingBy: 360))
+        return Match(distance: match.distance, offset: nearest.offset, nearest: point)
+    }
+}
+
+extension MapWindow {
+    mutating func fitDeviation(from position: RoutePoint, to nearest: RoutePoint) {
+        let delta = (nearest.longitude - position.longitude).remainder(dividingBy: 360)
+        let endpoint = RoutePoint(latitude: nearest.latitude, longitude: position.longitude + delta)
+        fit([[position, endpoint]], maximumZoom: 19)
+        longitude = longitude.remainder(dividingBy: 360)
     }
 }

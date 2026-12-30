@@ -99,6 +99,11 @@ struct Tour: Identifiable, Codable, Hashable {
     let editable: Bool
     let owner: Bool
     let createdAt: String?
+    let updatedAt: String?
+    let lastVisit: String?
+    let isLoop: Bool?
+    let openStage: Bool
+    let cover: String?
     let plannedDate: String?
     let visitYears: [Int]
     let photos: [String]
@@ -123,7 +128,8 @@ struct Tour: Identifiable, Codable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case id, revision, name, location, description, activity, distance, duration,
              ascent, descent, planned, waypoints, visits, line, segments
-        case completed, visibility, editable, owner, photos, photoInfo = "photo_info"
+        case completed, visibility, editable, owner, photos, cover, photoInfo = "photo_info"
+        case updatedAt = "updated_at", lastVisit = "last_visit", isLoop = "is_loop", openStage = "open_stage"
         case plannedDate = "planned_date", createdAt = "created_at", visitYears = "visit_years"
     }
 
@@ -148,6 +154,11 @@ struct Tour: Identifiable, Codable, Hashable {
         owner = try c.decodeIfPresent(Bool.self, forKey: .owner) ?? false
         visibility = try c.decodeIfPresent(String.self, forKey: .visibility) ?? "private"
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
+        updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt)
+        lastVisit = try c.decodeIfPresent(String.self, forKey: .lastVisit)
+        isLoop = try c.decodeIfPresent(Bool.self, forKey: .isLoop)
+        openStage = try c.decodeIfPresent(Bool.self, forKey: .openStage) ?? false
+        cover = try c.decodeIfPresent(String.self, forKey: .cover)
         plannedDate = try c.decodeIfPresent(String.self, forKey: .plannedDate)
         visitYears = try c.decodeIfPresent([Int].self, forKey: .visitYears) ?? []
         photos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []

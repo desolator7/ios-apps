@@ -62,6 +62,66 @@ final class ExplorerTests: XCTestCase {
         XCTAssertFalse(settings.matches(own, currentYear: 2026))
     }
 
+    func testTourYearsIncludeRecentYearsAndSeparateVisitsAndAppointments() throws {
+        let items = [
+            try tour(["planned": true, "planned_date": "2027-01-03", "visit_years": [2018, 2019]]),
+            try tour(["last_visit": "2020-06-07", "created_at": "2011-01-02"]),
+            try tour(["created_at": "2024-06-01T22:15:35.450Z"])
+        ]
+        XCTAssertEqual(Tour.yearOptions(items, currentYear: 2026), [2027, 2026, 2025, 2024, 2020, 2019, 2018])
+        XCTAssertEqual(items[0].years(plansOnly: true), [2027])
+        XCTAssertEqual(items[1].years(plansOnly: false), [2020])
+    }
+
+    func testResettingTourFiltersKeepsMapPlaceAndOrderPreferences() {
+        var saved = ExplorerSettings()
+        saved.base = .hybrid
+        saved.category = 17
+        saved.placeArea = true
+        saved.placeQuery = "Wasser"
+        saved.stamps = "Offen"
+        saved.tourOrder = [TourCriterion(.activity), TourCriterion(.distance, descending: true)]
+        var editing = saved
+        editing.year = 2023
+        editing.tourArea = true
+        editing.tourQuery = "Gipfel"
+        editing.status = "Meine"
+        editing.visibility = "group"
+        editing.activity = "hike"
+        XCTAssertTrue(editing.hasTourFilters)
+        editing.resetTourFilters()
+        XCTAssertFalse(editing.hasTourFilters)
+        XCTAssertEqual(editing, saved)
+    }
+
+    func testTourOrderIsOptionalAndOmitsDuplicatesAndPrivateCriteriaForGuests() throws {
+        var settings = ExplorerSettings()
+        settings.tourZoom = 11
+        let oldData = try JSONEncoder().encode(settings)
+        let old = try JSONDecoder().decode(ExplorerSettings.self, from: oldData)
+        XCTAssertEqual(old.tourZoom, 11)
+        XCTAssertEqual(old.criteria(guest: false), [TourCriterion(.createdAt, descending: true)])
+        settings.tourOrder = [TourCriterion(.lastVisit), TourCriterion(.name), TourCriterion(.name, descending: true)]
+        let data = try JSONEncoder().encode(settings)
+        let restored = try JSONDecoder().decode(ExplorerSettings.self, from: data)
+        XCTAssertEqual(restored.criteria(guest: false), [TourCriterion(.lastVisit), TourCriterion(.name)])
+        XCTAssertEqual(restored.criteria(guest: true), [TourCriterion(.name)])
+    }
+
+    func testTourSortBreaksTiesByNextCriterionThenIDAndLeavesMissingDatesLast() throws {
+        let items = [
+            try tour(["id": 1, "name": "Weg 10", "distance": 50, "planned_date": "2026-03-01"]),
+            try tour(["id": 2, "name": "Weg 2", "distance": 50]),
+            try tour(["id": 3, "name": "Weg 1", "distance": 80, "planned_date": "2026-01-01"]),
+            try tour(["id": 4, "name": "Weg 2", "distance": 50])
+        ]
+        let order = [TourCriterion(.distance), TourCriterion(.name)]
+        XCTAssertEqual(TourCriterion.sorted(items, by: order).map(\.id), [4, 2, 1, 3])
+        XCTAssertEqual(TourCriterion.sorted(items, by: [TourCriterion(.plannedDate)]).map(\.id), [3, 1, 4, 2])
+        let descending = [TourCriterion(.plannedDate, descending: true)]
+        XCTAssertEqual(TourCriterion.sorted(items, by: descending).map(\.id), [1, 3, 4, 2])
+    }
+
     func testStampUsesOnlyThePrimaryFieldAndFallsBackToTheCategoryIcon() throws {
         func place(primary: String?, values: [String: Bool]) throws -> MapPlace {
             var data: [String: Any] = [

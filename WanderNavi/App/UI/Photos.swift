@@ -8,6 +8,71 @@ import UniformTypeIdentifiers
 
 private let photoColumns = [GridItem(.adaptive(minimum: 100), spacing: 6)]
 
+struct TourThumbnail: View {
+    @EnvironmentObject private var server: WanderServer
+    @EnvironmentObject private var offline: OfflineStore
+    let tour: Tour
+    var offlineOnly = false
+    @State private var displayed: (request: ThumbnailRequest, image: UIImage)?
+
+    var body: some View {
+        let request = offline.thumbnailRequest(for: tour, server: server, offlineOnly: offlineOnly)
+        WanderTheme.control.overlay {
+            if let displayed, displayed.request == request {
+                Image(uiImage: displayed.image).resizable().scaledToFit()
+            } else if tour.overview.contains(where: { $0.count > 1 }) {
+                TourOutline(lines: tour.overview)
+                    .stroke(WanderTheme.accent, style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round))
+            } else {
+                Image(systemName: "mountain.2").font(.title2).foregroundStyle(WanderTheme.accent)
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .accessibilityHidden(true)
+        .task(id: request) {
+            guard let request, displayed?.request != request else { return }
+            displayed = nil
+            // Avoid requests for rows that scroll straight off the screen.
+            if !request.offline { try? await Task.sleep(for: .milliseconds(100)) }
+            for attempt in 0...1 {
+                do {
+                    try Task.checkCancellation()
+                    guard let bytes = try await offline.thumbnail(request, server: server),
+                          !Task.isCancelled, let image = UIImage(data: bytes) else { return }
+                    displayed = (request, image)
+                    return
+                } catch TourThumbnailCache.Failure.pending where attempt == 0 {
+                    // The backend renders asynchronously and responds with Retry-After: 60.
+                    try? await Task.sleep(for: .seconds(60))
+                } catch { return }
+            }
+        }
+    }
+}
+
+private struct TourOutline: Shape {
+    let lines: [[RoutePoint]]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard let origin = lines.first(where: { $0.count > 1 })?.first else { return path }
+        for line in lines where line.count > 1 {
+            for (index, point) in line.enumerated() {
+                let lon = (point.longitude - origin.longitude).remainder(dividingBy: 360)
+                let xy = CGPoint(x: lon, y: MapWindow.y(point.latitude) * 360)
+                if index == 0 { path.move(to: xy) } else { path.addLine(to: xy) }
+            }
+        }
+        let box = path.boundingRect
+        let scale = 0.8 * min(rect.width, rect.height) / max(0.00001, box.width, box.height)
+        let transform = CGAffineTransform(translationX: rect.midX, y: rect.midY)
+            .scaledBy(x: scale, y: scale)
+            .translatedBy(x: -box.midX, y: -box.midY)
+        return path.applying(transform)
+    }
+}
+
 struct PhotoThumbnail: View {
     @EnvironmentObject private var server: WanderServer
     let path: String

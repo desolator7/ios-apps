@@ -7,6 +7,7 @@ struct RecordingFinish: View {
     @Environment(\.dismiss) private var dismiss
     let summary: Recording
     var fromArchive = false
+    var navigation = false
     @State private var tour: RecordingTour?
     @State private var visitID: Int?
     @State private var choose = false
@@ -27,6 +28,11 @@ struct RecordingFinish: View {
         return (online + cached).filter {
             query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.location.localizedCaseInsensitiveContains(query)
         }
+    }
+
+    private var title: String {
+        if fromArchive { return "Tour zuordnen" }
+        return navigation ? "Live-Navigation beendet" : "Aufzeichnung beendet"
     }
 
     var body: some View {
@@ -59,7 +65,7 @@ struct RecordingFinish: View {
                 }
             }
             .wanderList()
-            .navigationTitle(fromArchive ? "Tour zuordnen" : "Aufzeichnung beenden")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(!fromArchive)
             .toolbar {

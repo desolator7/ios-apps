@@ -42,6 +42,7 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
     private var apple: MKMapView?
     private var free: MLNMapView?
     private let ink = MapInk()
+    private let marker = UserMarker(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
     private var state: ExplorerMap?
     private var applied = -1
     private var lastSize: CGSize = .zero
@@ -56,6 +57,7 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
         ink.backgroundColor = .clear
         ink.contentMode = .redraw
         addSubview(ink)
+        addSubview(marker)
         let tap = UITapGestureRecognizer(target: self, action: #selector(selectItem(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = self
@@ -97,6 +99,8 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
         let old = state
         state = value
         ink.data = value.content
+        marker.update(location: value.content.position, enabled: value.content.compass)
+        placeMarker()
         if value.base == .open {
             if let apple {
                 apple.delegate = nil
@@ -155,6 +159,7 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        marker.orient()
         guard let state, bounds.width > 0, bounds.height > 0 else { return }
         let window = lastSize != .zero && applied == state.move ? ink.windowState : state.window
         guard lastSize != bounds.size || applied != state.move else { return }
@@ -195,7 +200,16 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
         } else { return }
         guard view.zoom.isFinite, view.latitude.isFinite, view.longitude.isFinite else { return }
         ink.windowState = view
+        placeMarker()
         ink.setNeedsDisplay()
+    }
+
+    private func placeMarker() {
+        guard let coordinate = state?.content.position?.coordinate else { return }
+        let view = ink.windowState
+        let dx = (coordinate.longitude - view.longitude).remainder(dividingBy: 360) / 360
+        let dy = MapWindow.y(coordinate.latitude) - MapWindow.y(view.latitude)
+        marker.center = CGPoint(x: bounds.midX + dx * view.world, y: bounds.midY + dy * view.world)
     }
 
     // Coalesce delegate callbacks, especially while dragging the results drawer.
@@ -240,7 +254,9 @@ struct MapContentState {
     var people: [GroupPosition]
     var active: Tour?
     var recording: Recording?
-    var position: CLLocationCoordinate2D?
+    var position: CLLocation?
+    var compass: Bool
+    var deviation: Course.Match?
     var pin: MapLocation?
 }
 
@@ -403,6 +419,152 @@ private final class MapInk: UIView {
             badge(project(person.lat, person.lon), "person.fill", UIColor(WanderTheme.position), label: person.name)
         }
         if let pin = data.pin { badge(project(pin.lat, pin.lon), "mappin", UIColor(WanderTheme.mapGoal), item: .location(pin)) }
-        if let p = data.position { badge(project(p.latitude,p.longitude), "location.fill", UIColor(WanderTheme.position)) }
+        if settings.route, let gap = data.deviation, let position = data.position?.coordinate {
+            let from = project(position.latitude, position.longitude)
+            let to = project(gap.nearest.latitude, gap.nearest.longitude)
+            let line = UIBezierPath()
+            line.move(to: from)
+            line.addLine(to: to)
+            stroke(line, .white, width: 6, dashed: true)
+            stroke(line, UIColor(WanderTheme.mapGoal), width: 3.5, dashed: true)
+            let target = UIBezierPath(ovalIn: CGRect(x: to.x - 5, y: to.y - 5, width: 10, height: 10))
+            UIColor(WanderTheme.mapGoal).setFill()
+            target.fill()
+            stroke(target, .white, width: 2)
+        }
+    }
+}
+
+/// The heading belongs to the on-screen marker only. Rotating it neither redraws
+/// the trail geometry nor publishes sensor readings to the recorder or group.
+private final class UserMarker: UIView, @preconcurrency CLLocationManagerDelegate {
+    private let sensor = CLLocationManager()
+    private let pointer = CAShapeLayer()
+    private var fix: CLLocation?
+    private var enabled = false
+    private var listening = false
+    private var angle: Double?
+    private var hasCompassReading = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = true
+        accessibilityLabel = "Mein Standort"
+        isHidden = true
+        let tint = UIColor(WanderTheme.position)
+        let halo = UIView(frame: bounds.insetBy(dx: 6, dy: 6))
+        halo.layer.cornerRadius = 19
+        halo.backgroundColor = tint.withAlphaComponent(0.23)
+        addSubview(halo)
+        let dot = UIView(frame: bounds.insetBy(dx: 15, dy: 15))
+        dot.layer.cornerRadius = 10
+        dot.layer.borderColor = UIColor.white.cgColor
+        dot.layer.borderWidth = 3
+        dot.backgroundColor = tint
+        addSubview(dot)
+        let triangle = UIBezierPath()
+        triangle.move(to: CGPoint(x: 25, y: 0))
+        triangle.addLine(to: CGPoint(x: 17, y: 14))
+        triangle.addLine(to: CGPoint(x: 33, y: 14))
+        triangle.close()
+        pointer.frame = bounds
+        pointer.path = triangle.cgPath
+        pointer.fillColor = tint.cgColor
+        pointer.strokeColor = UIColor.white.cgColor
+        pointer.lineWidth = 1.5
+        pointer.lineJoin = .round
+        pointer.isHidden = true
+        layer.addSublayer(pointer)
+        sensor.headingFilter = 2
+        sensor.delegate = self
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        configure()
+    }
+
+    func update(location: CLLocation?, enabled: Bool) {
+        let changed = self.enabled != enabled || location?.timestamp != fix?.timestamp
+        self.enabled = enabled
+        fix = location
+        isHidden = location == nil
+        if changed { configure() }
+    }
+
+    func orient() {
+        guard let scene = window?.windowScene else { return }
+        let interface: UIInterfaceOrientation
+        if #available(iOS 26, *) { interface = scene.effectiveGeometry.interfaceOrientation }
+        else { interface = scene.interfaceOrientation }
+        let direction: CLDeviceOrientation
+        switch interface {
+        case .landscapeLeft: direction = .landscapeRight
+        case .landscapeRight: direction = .landscapeLeft
+        case .portraitUpsideDown: direction = .portraitUpsideDown
+        default: direction = .portrait
+        }
+        if sensor.headingOrientation != direction {
+            sensor.headingOrientation = direction
+            hasCompassReading = false
+            rotate(nil)
+        }
+    }
+
+    private func configure() {
+        let allowed = sensor.authorizationStatus == .authorizedAlways || sensor.authorizationStatus == .authorizedWhenInUse
+        guard enabled, window != nil, fix != nil, allowed else {
+            if listening { sensor.stopUpdatingHeading() }
+            listening = false
+            hasCompassReading = false
+            rotate(nil)
+            return
+        }
+        orient()
+        if !listening && CLLocationManager.headingAvailable() {
+            sensor.startUpdatingHeading()
+            listening = true
+        }
+        if !hasCompassReading { useCourse() }
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) { configure() }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateHeading heading: CLHeading) {
+        guard listening, abs(heading.timestamp.timeIntervalSinceNow) < 10 else { return }
+        let value = Compass.direction(previous: angle, trueHeading: heading.trueHeading,
+                                      magneticHeading: heading.magneticHeading, headingAccuracy: heading.headingAccuracy)
+        hasCompassReading = value != nil
+        if let value { rotate(value) } else { useCourse() }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard listening else { return }
+        hasCompassReading = false
+        useCourse()
+    }
+
+    private func useCourse() {
+        guard let fix, Course.acceptsFix(accuracy: fix.horizontalAccuracy, age: fix.timestamp.timeIntervalSinceNow) else {
+            rotate(nil)
+            return
+        }
+        rotate(Compass.direction(previous: angle, course: fix.course, speed: fix.speed))
+    }
+
+    private func rotate(_ degrees: Double?) {
+        angle = degrees
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        pointer.isHidden = degrees == nil
+        if let degrees {
+            pointer.setAffineTransform(CGAffineTransform(rotationAngle: degrees * .pi / 180))
+            let bearing = (Int(degrees.rounded()) % 360 + 360) % 360
+            accessibilityValue = (hasCompassReading ? "Blickrichtung " : "Bewegungsrichtung ") + "\(bearing)°"
+        } else { accessibilityValue = nil }
+        CATransaction.commit()
     }
 }

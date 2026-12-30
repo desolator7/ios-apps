@@ -112,11 +112,16 @@ private final class Connection {
 
     private struct Failure: Decodable { let error: String }
 
-    func data(_ request: URLRequest) async throws -> Data {
+    func data(_ request: URLRequest, thumbnail: Bool = false) async throws -> Data {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw WanderError.invalidResponse }
         if (300...399).contains(http.statusCode) { throw WanderError.redirect }
         if http.statusCode == 401, request.url?.path != "/api/login" { throw WanderError.authentication }
+        if thumbnail {
+            if http.statusCode == 503 { throw TourThumbnailCache.Failure.pending }
+            guard http.url == request.url, http.statusCode == 200, http.mimeType == "image/webp",
+                  data.count <= TourThumbnailCache.maximumImageBytes else { throw WanderError.invalidResponse }
+        }
         guard (200...299).contains(http.statusCode) else {
             let text = try? JSONDecoder().decode(Failure.self, from: data).error
             throw WanderError.message(text ?? "Serverfehler (\(http.statusCode)).")
@@ -367,6 +372,16 @@ final class WanderServer: ObservableObject {
         } catch {
             throw WanderError.message("Auf dem iPhone abgemeldet. Die Abmeldung auf dem Server konnte nicht bestätigt werden.")
         }
+    }
+
+    func thumbnail(_ cover: TourCover, scope: String) async throws -> Data {
+        guard self.scope == scope, let client = connection,
+              session?.permitsPhotoRequest(account: userID, writing: false) == true else {
+            throw WanderError.authentication
+        }
+        var request = try client.config.request(cover.path)
+        request.setValue("image/webp", forHTTPHeaderField: "Accept")
+        return try await checked(on: client) { [request] in try await client.data(request, thumbnail: true) }
     }
 
     func photoRequest(_ path: String, body: Data? = nil, contentType: String = "application/json") async throws -> Data {

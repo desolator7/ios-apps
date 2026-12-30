@@ -3,6 +3,13 @@ import CryptoKit
 import Foundation
 import ImageIO
 import MapKit
+import UniformTypeIdentifiers
+
+struct ThumbnailRequest: Equatable {
+    let scope: String
+    let cover: TourCover
+    let offline: Bool
+}
 
 @MainActor
 final class OfflineStore: ObservableObject {
@@ -12,6 +19,7 @@ final class OfflineStore: ObservableObject {
     @Published var message: String?
 
     private var disk: OfflineDisk?
+    private var thumbnails: TourThumbnailCache?
     private var job: Task<Void, Never>?
     private var overlays: [Int: MKTileOverlay] = [:]
     private let source = TopoSource()
@@ -19,6 +27,8 @@ final class OfflineStore: ObservableObject {
     func select(scope: String?) async {
         guard scope != self.scope else { return }
         cancel()
+        if let previous = thumbnails { Task { await previous.cancel() } }
+        thumbnails = nil
         disk = nil
         downloadingID = nil
         packages = []
@@ -30,6 +40,15 @@ final class OfflineStore: ObservableObject {
         let folder = URL.applicationSupportDirectory.appending(path: "Offline").appending(path: key)
         let disk = OfflineDisk(directory: folder)
         self.disk = disk
+        thumbnails = TourThumbnailCache(directory: folder.appending(path: "Thumbnails")) { bytes in
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                  let type = CGImageSourceGetType(source), type as String == UTType.webP.identifier,
+                  CGImageSourceGetStatus(source) == .statusComplete, CGImageSourceGetCount(source) == 1,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  properties[kCGImagePropertyPixelWidth] as? Int == 256,
+                  properties[kCGImagePropertyPixelHeight] as? Int == 256 else { return false }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil) != nil
+        }
         await reload(disk)
     }
 
@@ -37,6 +56,8 @@ final class OfflineStore: ObservableObject {
         do {
             let restored = try await disk.restore()
             let unreadable = await disk.unreadable
+            guard self.disk === disk else { return }
+            await thumbnails?.pin(restored.map(\.tour))
             guard self.disk === disk else { return }
             packages = restored
             if unreadable { message = OfflineError.unreadable.localizedDescription }
@@ -70,11 +91,44 @@ final class OfflineStore: ObservableObject {
         }
     }
 
-    func save(_ tour: Tour) async {
-        guard available, let disk else { return }
+    func thumbnailRequest(for tour: Tour, server: WanderServer, offlineOnly: Bool) -> ThumbnailRequest? {
+        guard let scope, scope == server.scope else { return nil }
+        // The list has fresh covers. A saved detail can be older than that list.
+        let current = tour.isDetail
+            ? server.tours.first { $0.id == tour.id && $0.revision == tour.revision }
+            : tour
+        guard let cover = TourCover(current ?? tour) else { return nil }
+        let canFetch = !offlineOnly && current != nil &&
+            server.session?.permitsPhotoRequest(account: server.userID, writing: false) == true
+        return ThumbnailRequest(scope: scope, cover: cover, offline: !canFetch)
+    }
+
+    func thumbnail(_ request: ThumbnailRequest, server: WanderServer) async throws -> Data? {
+        guard let thumbnails, scope == request.scope, server.scope == scope else { return nil }
+        let result = try await thumbnails.image(request.cover, offline: request.offline) {
+            try await server.thumbnail(request.cover, scope: request.scope)
+        }
+        guard self.thumbnails === thumbnails, server.scope == request.scope else { return nil }
+        return result
+    }
+
+    private func saveThumbnail(_ tour: Tour, server: WanderServer, disk: OfflineDisk) async {
+        guard self.disk === disk, !Task.isCancelled, let scope, server.scope == scope,
+              let cover = TourCover(tour) else { return }
+        // A newly opened detail can be newer than the list, or the only tour
+        // loaded so far. The package should keep the cover of that detail.
+        let canFetch = server.session?.permitsPhotoRequest(account: server.userID, writing: false) == true
+        let request = ThumbnailRequest(scope: scope, cover: cover, offline: !canFetch)
+        await thumbnails?.pin(packages.map(\.tour) + [tour])
+        _ = try? await thumbnail(request, server: server)
+    }
+
+    func save(_ tour: Tour, server: WanderServer) async {
+        guard available, let disk, scope == server.scope else { return }
         downloadingID = tour.id
         overlays[tour.id] = nil
         let job = Task { [source] in
+            async let preview: Void = saveThumbnail(tour, server: server, disk: disk)
             do {
                 try await disk.download(tour, fetch: { try await source.image($0) }) { package in
                     await self.update(package, disk: disk)
@@ -82,6 +136,7 @@ final class OfflineStore: ObservableObject {
             } catch {
                 if self.disk === disk, !Task.isCancelled { message = error.localizedDescription }
             }
+            await preview
             // Account for shared tiles, including after interrupted downloads.
             await reload(disk)
             guard self.disk === disk else { return }
@@ -110,6 +165,9 @@ final class OfflineStore: ObservableObject {
         overlays[tour.id] = nil
         do {
             try await disk.delete(tour)
+            if self.disk === disk, let cover = TourCover(tour) {
+                await thumbnails?.remove(cover)
+            }
         } catch {
             if self.disk === disk { message = error.localizedDescription }
         }

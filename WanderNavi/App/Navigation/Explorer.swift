@@ -139,7 +139,7 @@ struct MapWindow: Equatable, Codable {
         return false
     }
 
-    mutating func fit(_ lines: [[RoutePoint]], pins: [TourWaypoint] = []) {
+    mutating func fit(_ lines: [[RoutePoint]], pins: [TourWaypoint] = [], maximumZoom: Double = 15) {
         var west = 180.0, east = -180.0, top = 1.0, bottom = 0.0
         func add(_ lat: Double, _ lon: Double) {
             let y = Self.y(lat)
@@ -153,7 +153,7 @@ struct MapWindow: Equatable, Codable {
         longitude = (west + east) / 2
         let scale = min(max(80, width - 94) / max(0.000001, (east - west) / 360),
                         max(80, height - 122) / max(0.000001, bottom - top))
-        zoom = min(15, max(1, log2(scale / 512)))
+        zoom = min(maximumZoom, max(1, log2(scale / 512)))
     }
 }
 
@@ -166,12 +166,33 @@ struct ExplorerSettings: Codable, Equatable {
     var tourArea = false, placeArea = false
     var status = "Alle", activity = "", visibility = "", stamps = "Alle"
     var tourQuery = "", placeQuery = ""
+    var tourOrder: [TourCriterion]?
     var osmZoom = 12, placeZoom = 0, tourZoom = 0
     var placeNames = 13, tourNames = 20, osmNames = 20
 
+    var hasTourFilters: Bool {
+        !tourQuery.isEmpty || tourArea || year != -1 || status != "Alle" || !activity.isEmpty || !visibility.isEmpty
+    }
+
+    mutating func resetTourFilters() {
+        tourQuery = ""
+        tourArea = false
+        year = -1
+        status = "Alle"
+        activity = ""
+        visibility = ""
+    }
+
+    func criteria(guest: Bool) -> [TourCriterion] {
+        var available = Set(TourSortField.available(guest: guest))
+        let order = (tourOrder ?? []).filter { available.remove($0.field) != nil }
+        return order.isEmpty ? [TourCriterion(.createdAt)] : order
+    }
+
     func matches(_ tour: Tour, currentYear: Int) -> Bool {
-        if !tourQuery.isEmpty && ![tour.name, tour.location, tour.description].contains(where: {
-            $0.localizedStandardContains(tourQuery)
+        let query = tourQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty && ![tour.name, tour.location, tour.description].contains(where: {
+            $0.localizedStandardContains(query)
         }) { return false }
         if !activity.isEmpty && tour.activity != activity || !visibility.isEmpty && tour.visibility != visibility { return false }
         switch status {
@@ -181,16 +202,112 @@ struct ExplorerSettings: Codable, Equatable {
         default: break
         }
         if year == 0 { return true }
-        let years = tour.years(plansOnly: status == "Geplant")
+        let years = tour.years(plansOnly: status == "Geplant", visitsOnly: status == "Absolviert")
         return years.isEmpty || years.contains { year == -1 ? ($0 == currentYear || $0 == currentYear - 1) : $0 == year }
     }
 }
 
 extension Tour {
-    func years(plansOnly: Bool) -> [Int] {
-        if !plansOnly && !visitYears.isEmpty { return visitYears }
-        if planned, let date = plannedDate, let year = Int(date.prefix(4)) { return [year] }
-        if let date = createdAt, let year = Int(date.prefix(4)) { return [year] }
+    // Visits and appointments are calendar days. Server timestamps refer to instants.
+    static func instant(_ raw: String?) -> Date? {
+        guard let raw else { return nil }
+        let stamp = raw.count == 10 ? raw + "T00:00:00Z" : raw
+        return try? Date.ISO8601FormatStyle(includingFractionalSeconds: stamp.contains(".")).parse(stamp)
+    }
+
+    static func yearOptions(_ tours: [Tour], currentYear: Int) -> [Int] {
+        var years: Set<Int> = [currentYear, currentYear - 1]
+        for tour in tours {
+            years.formUnion(tour.years(plansOnly: false))
+            if tour.planned { years.formUnion(tour.years(plansOnly: true)) }
+        }
+        return years.sorted(by: >)
+    }
+
+    func years(plansOnly: Bool, visitsOnly: Bool = false) -> [Int] {
+        if !plansOnly {
+            if !visitYears.isEmpty { return visitYears }
+            if let date = lastVisit, let year = Int(date.prefix(4)) { return [year] }
+        }
+        if !visitsOnly, planned, let date = plannedDate, let year = Int(date.prefix(4)) { return [year] }
+        if let date = createdAt, date.count == 10, let year = Int(date.prefix(4)) { return [year] }
+        if let date = Self.instant(createdAt) { return [Calendar.current.component(.year, from: date)] }
         return []
+    }
+
+    static let activities = [("hike", "Wandern"), ("bike", "Radfahren"), ("mtb", "Mountainbike"),
+                             ("ebike", "E-Bike"), ("other", "Sonstiges")]
+
+    var activityTitle: String {
+        Self.activities.first { $0.0 == activity }?.1 ?? "Sonstiges"
+    }
+}
+
+enum TourSortField: String, CaseIterable, Codable {
+    case createdAt, updatedAt, name, location, distance, ascent, descent, duration, activity, plannedDate, lastVisit, completed
+
+    static func available(guest: Bool) -> [Self] {
+        allCases.filter { !guest || ![Self.plannedDate, .lastVisit, .completed].contains($0) }
+    }
+}
+
+struct TourCriterion: Equatable, Codable {
+    let field: TourSortField
+    var descending: Bool
+
+    init(_ field: TourSortField, descending: Bool? = nil) {
+        self.field = field
+        self.descending = descending ?? [.createdAt, .updatedAt, .lastVisit, .completed].contains(field)
+    }
+
+    private enum Key {
+        case text(String), number(Double), missing
+    }
+
+    private func key(_ tour: Tour) -> Key {
+        func timestamp(_ raw: String?) -> Key {
+            guard let date = Tour.instant(raw) else { return .missing }
+            return .number(date.timeIntervalSince1970)
+        }
+        switch field {
+        case .createdAt: return timestamp(tour.createdAt)
+        case .updatedAt: return timestamp(tour.updatedAt)
+        case .plannedDate: return timestamp(tour.plannedDate)
+        case .lastVisit: return timestamp(tour.lastVisit)
+        case .name, .location:
+            let value = (field == .name ? tour.name : tour.location).trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? .missing : .text(value)
+        case .activity: return .text(tour.activityTitle)
+        case .distance: return .number(tour.distance)
+        case .ascent: return .number(tour.ascent)
+        case .descent: return .number(tour.descent)
+        case .duration: return .number(tour.duration)
+        case .completed: return .number(Double(tour.completed))
+        }
+    }
+
+    static func sorted(_ tours: [Tour], by order: [Self]) -> [Tour] {
+        guard tours.count > 1 else { return tours }
+        // Parse each date once. Empty regions and missing dates stay last in either direction.
+        let keys = tours.map { tour in order.map { $0.key(tour) } }
+        let locale = Locale(identifier: "de_DE")
+        let indices = tours.indices.sorted { a, b in
+            for i in order.indices {
+                let descending = order[i].descending
+                switch (keys[a][i], keys[b][i]) {
+                case (.missing, .missing): continue
+                case (.missing, _): return false
+                case (_, .missing): return true
+                case let (.number(x), .number(y)):
+                    if x != y { return descending ? x > y : x < y }
+                case let (.text(x), .text(y)):
+                    let result = x.compare(y, options: [.caseInsensitive, .diacriticInsensitive, .numeric], locale: locale)
+                    if result != .orderedSame { return descending ? result == .orderedDescending : result == .orderedAscending }
+                default: continue
+                }
+            }
+            return tours[a].id > tours[b].id
+        }
+        return indices.map { tours[$0] }
     }
 }

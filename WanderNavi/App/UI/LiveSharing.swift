@@ -128,7 +128,7 @@ struct GroupView: View {
                 } else if !server.signedIn {
                     Text("Bitte unter „Server“ anmelden.")
                 } else if !recorder.isRecording {
-                    Text("Starte zuerst die Aufzeichnung auf der Karte.")
+                    Text("Starte auf der Karte die Live-Navigation oder eine freie Aufzeichnung.")
                 } else if server.groups.isEmpty {
                     Text("Dein Konto gehört keiner WanderNavi-Gruppe an.")
                 } else {

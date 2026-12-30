@@ -138,7 +138,7 @@ private final class PlannerBrowser: NSObject, ObservableObject, WKNavigationDele
             guard login === access, access.valid, !Task.isCancelled else { return }
             await store.httpCookieStore.setCookie(access.cookie)
             guard login === access, access.valid, !Task.isCancelled else {
-                await store.httpCookieStore.delete(access.cookie)
+                await store.httpCookieStore.deleteCookie(access.cookie)
                 return
             }
             config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: Self.channel)
