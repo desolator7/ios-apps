@@ -93,6 +93,7 @@ import kotlin.math.*
             }
             when(m.page) {
                 Page.SERVER->Account(m)
+                Page.OFFLINE->Packages(m)
                 Page.LAYERS->LayerSettings(m)
                 Page.SEARCH->Search(m)
                 else -> Unit
@@ -106,6 +107,7 @@ import kotlin.math.*
                 IconButton({menu=true}) { Icon(Icons.Default.Menu,"Menü") }
                 DropdownMenu(menu,{menu=false}) {
                     fun open(page: Page) { menu=false; m.page=page }
+                    DropdownMenuItem({Text("Offline-Karten")},{open(Page.OFFLINE)})
                     DropdownMenuItem({Text("Server und Anmeldung")},{open(Page.SERVER)})
                     DropdownMenuItem({Text("Aktualisieren")},{menu=false;m.refresh()},enabled=m.api!=null)
                 }
@@ -157,7 +159,7 @@ import kotlin.math.*
     val key=if(isPlace) "pq" else "tq"
     var filters by remember(isPlace) { mutableStateOf(false) }
     val guest=m.api?.uid==null
-    val items=remember(isPlace,o,m.places,m.tours,m.camera.area) {
+    val items=remember(isPlace,o,m.places,m.tours,m.camera.area,m.online,m.offline.packs) {
         if (isPlace) m.shownPlaces.filter { !o.on("placeArea") || it.intersects(m.camera.area) }
         else o.sorted(m.shownTours.filter { !o.on("tourArea") || it.intersects(m.camera.area) },guest)
     }
@@ -176,7 +178,7 @@ import kotlin.math.*
         item { Text("${items.size} "+if(isPlace) "Orte" else "Touren",style=MaterialTheme.typography.labelMedium) }
         items(items,key={it.id}) { item ->
             Row(Modifier.fillMaxWidth().clickable {m.select(item)}.padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-                if(item.tour) Thumbnail(m,item) else Icon(if(item.collected==true) Icons.Default.CheckCircle else Icons.Default.LocationOn,
+                if(item.tour) TourCover(m,item) else Icon(if(item.collected==true) Icons.Default.CheckCircle else Icons.Default.LocationOn,
                     null,tint=if(item.collected==true) green else MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
                     Text(item.name,fontWeight=FontWeight.SemiBold)
@@ -252,6 +254,7 @@ import kotlin.math.*
             Text(listOf(item.raw.str("category"),item.location).filter { it.isNotEmpty() }.joinToString(" · "))
             if (item.collected!=null && m.api?.uid!=null) Action(if (item.collected) "Stempel entfernen" else "Stempel sammeln",Icons.Default.Verified) {m.stamp(item)}
         }
+        if(item.detail && item.navigable) OfflineControl(m,item)
         if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(item)}) {
             Text(if(!item.tour) "Im Planer öffnen" else if(item.editable) "Bearbeiten" else "Kopie planen")
         }
@@ -293,7 +296,7 @@ import kotlin.math.*
     val o=m.option
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Karten und Ebenen",style=MaterialTheme.typography.titleLarge)
-        Choice("Karte",mapNames.take(4).mapIndexed { i,k->i.toString() to k }.toMap(),o.number("base").toString()) {m.set("base",it.toInt())}
+        Choice("Karte",mapNames.take(if(m.offline.find(m.active ?: m.selected)?.ready==true) 5 else 4).mapIndexed { i,k->i.toString() to k }.toMap(),o.number("base").toString()) {m.set("base",it.toInt())}
         layers.forEach { (k,v)->Toggle(v,o.on(k)) {m.toggle(k)} }
         Text("Zoomstufen",style=MaterialTheme.typography.titleMedium)
         for ((key,name) in listOf("tour" to "Touren","place" to "Orte","osm" to "OSM-Orte")) {

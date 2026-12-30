@@ -35,6 +35,7 @@ data class Camera(val target: Geo=Geo(51.2,10.4),val zoom: Double=5.0,val width:
 }
 
 class WanderModel(val app: Application): AccountModel(app) {
+    val offline=Offline(this)
     var page by mutableStateOf(Page.EXPLORE)
     var request=JSONObject()
     var selected by mutableStateOf<Item?>(null)
@@ -61,7 +62,7 @@ class WanderModel(val app: Application): AccountModel(app) {
         override fun onLost(n: Network) { viewModelScope.launch { online=false; positions=emptyList() } }
     }
     private val pref get()=stringPreferencesKey("map-"+scope.digest())
-    val shownTours get()=tours.filter { option.matches(it) }
+    val shownTours get()=(if(!online) offline.packs.map { it.tour } else tours).filter { option.matches(it) }
     val shownPlaces get()=places.filter { option.matches(it) }
     init { network.registerDefaultNetworkCallback(callback); restore() }
     override fun onCleared() { network.unregisterNetworkCallback(callback); super.onCleared() }
@@ -81,6 +82,7 @@ class WanderModel(val app: Application): AccountModel(app) {
         tours=emptyList(); places=emptyList(); selected=null; active=null; changing=null; preview=emptyList()
         photos=JSONObject(); positions=emptyList(); panel=0f; page=Page.EXPLORE; hint=""
         option=Options(JSONObject(app.preferences.data.first()[pref] ?: "{}"))
+        offline.restore()
     }
     override suspend fun reload() {
         val server=api ?: return

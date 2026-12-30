@@ -31,7 +31,7 @@ val pink=Color(0xffee4163)
 val blue=Color(0xff1676eb)
 val green=Color(0xff168c64)
 
-private suspend fun style(base: Int,dark: Boolean,offline: String?): String = withContext(Dispatchers.IO) {
+private suspend fun style(base: Int,dark: Boolean,offline: Pair<String,Int>?): String = withContext(Dispatchers.IO) {
     val vector=base==0 || base==1 || base==3
     val style=if(vector) {
         val key=when { base==0 -> "bright"; dark || base==3 -> "dark"; else -> "liberty" }
@@ -45,11 +45,11 @@ private suspend fun style(base: Int,dark: Boolean,offline: String?): String = wi
     val ordered=JSONArray()
     if (base in 2..4) {
         val topo=base==4
-        val tile=if(topo) "file://$offline/{z}-{x}-{y}.png" else
+        val tile=if(topo) "file://${offline!!.first}/{z}-{x}-{y}.png" else
             "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg"
         style.getJSONObject("sources").put("imagery",json("type" to "raster","tileSize" to 256,
             "tiles" to JSONArray(listOf(tile)),"minzoom" to (if(topo) 12 else 0),
-            "maxzoom" to (if(topo) java.io.File(offline!!).list().orEmpty().mapNotNull { it.substringBefore("-").toIntOrNull() }.maxOrNull() ?: 12 else 14)))
+            "maxzoom" to (if(topo) offline!!.second else 14)))
         ordered.put(json("id" to "background-photo","type" to "raster","source" to "imagery"))
     }
     for (layer in all) {
@@ -71,7 +71,7 @@ data class Pin(val p: Geo,val symbol: String,val color: Color,val label: String=
 data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val dashed: Boolean=false,val item: Item?=null)
 
 @Composable fun TileMap(base: Int, camera: Camera,move: Camera?,pins: List<Pin>,trails: List<Trail>,
-    offline: String?=null,onMove: (Camera)->Unit,onGesture: ()->Unit={},onError: ()->Unit={},
+    offline: Pair<String,Int>?=null,onMove: (Camera)->Unit,onGesture: ()->Unit={},onError: ()->Unit={},
     onPoint: ((Geo)->Unit)?=null,onTrail: (Item)->Unit={}) {
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -211,7 +211,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
     val pins=mutableListOf<Pin>()
     val selected=m.selected
     val active=m.active
-    val tours=remember(m.tours,o) { m.shownTours }
+    val tours=remember(m.tours,m.online,m.offline.packs,o) { m.shownTours }
     val places=remember(m.places,o) { m.shownPlaces }
     if (o.on("tours") && zoom>=o.number("tour")) for (t in tours) {
         if (t.id==active?.id || selected?.tour==true && selected.id==t.id) continue
@@ -254,9 +254,14 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         item.lines.lastOrNull()?.lastOrNull()?.let { pins.add(Pin(it,"Z",Color(0xffb42a50)){m.select(item)}) }
     }
     m.location?.let { pins.add(Pin(it,"●",blue)) }
-    val base=o.number("base")
+    val pack=m.offline.find(active ?: selected)?.takeIf { it.ready }
+    val base=when {
+        pack!=null && (!m.online || o.number("base")==4) -> 4
+        o.number("base")==4 -> 0
+        else -> o.number("base")
+    }
     Box(Modifier.fillMaxSize()) {
-        TileMap(base,m.camera,m.move,pins,trails,onMove={m.camera=it},onGesture={m.following=false;m.move=null},
+        TileMap(base,m.camera,m.move,pins,trails,pack?.let {m.offline.disk.dir.absolutePath to it.zoom},onMove={m.camera=it},onGesture={m.following=false;m.move=null},
             onError={m.hint="Karte konnte nicht geladen werden."; if(base!=0)m.set("base",0)},onTrail=m::select)
         Column(Modifier.align(Alignment.CenterEnd).padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             @Composable fun tool(icon: androidx.compose.ui.graphics.vector.ImageVector,title: String,click: ()->Unit) {
