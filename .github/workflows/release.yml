@@ -21,7 +21,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Für iPhone und iPad kompilieren
@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir Payload
           cp -R "$RUNNER_TEMP/products/HalloWelt.app" Payload/
-          lipo -verify_arch arm64 Payload/HalloWelt.app/HalloWelt
+          lipo Payload/HalloWelt.app/HalloWelt -verify_arch arm64
           zip -qry HalloWelt.ipa Payload
           cp HalloWelt/Assets.xcassets/AppIcon.appiconset/Icon.png Icon.png
           python3 source.py
