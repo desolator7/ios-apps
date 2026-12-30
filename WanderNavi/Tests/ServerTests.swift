@@ -7,6 +7,24 @@ import FoundationNetworking
 final class ServerTests: XCTestCase {
     private let config = try! ServerConfiguration(origin: "WANDER.example.org/")
 
+    func testPhotosRequireMatchingSessionAndGuestsCanOnlyReadPublicData() throws {
+        func session(_ raw: String) throws -> WanderSession {
+            try JSONDecoder().decode(WanderSession.self, from: Data(raw.utf8))
+        }
+        let member = try session(#"{"auth":"oidc","user":{"id":7,"name":"Nora"},"csrf":"test","public":true}"#)
+        let guest = try session(#"{"auth":"oidc","csrf":"test","public":true}"#)
+        let locked = try session(#"{"auth":"oidc","csrf":"test","public":false}"#)
+        for writing in [true, false] {
+            XCTAssertTrue(member.permitsPhotoRequest(account: 7, writing: writing))
+            XCTAssertFalse(member.permitsPhotoRequest(account: nil, writing: writing))
+            XCTAssertFalse(member.permitsPhotoRequest(account: 8, writing: writing))
+            XCTAssertFalse(guest.permitsPhotoRequest(account: 7, writing: writing))
+            XCTAssertFalse(locked.permitsPhotoRequest(account: nil, writing: writing))
+        }
+        XCTAssertFalse(guest.permitsPhotoRequest(account: nil, writing: true))
+        XCTAssertTrue(guest.permitsPhotoRequest(account: nil, writing: false))
+    }
+
     func testStrictOrigins() throws {
         XCTAssertEqual(config.origin.absoluteString, "https://wander.example.org")
         for value in ["", "http://wander.example.org", "https://wander.example.org/x", "wander.example.org#foo",

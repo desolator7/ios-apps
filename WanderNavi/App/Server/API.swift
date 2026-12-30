@@ -176,6 +176,12 @@ struct WanderSession: Decodable {
     let publicRead: Bool?
     let groups: [WanderGroup]?
 
+    func permitsPhotoRequest(account: Int?, writing: Bool) -> Bool {
+        if let user { return account == user.id }
+        guard account == nil, !writing else { return false }
+        return publicRead == true
+    }
+
     private enum CodingKeys: String, CodingKey {
         case user, csrf, auth, appLogin, recordingUpload, loginError, groups, publicRead = "public"
     }

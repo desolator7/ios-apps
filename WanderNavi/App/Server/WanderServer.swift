@@ -370,12 +370,12 @@ final class WanderServer: ObservableObject {
     }
 
     func photoRequest(_ path: String, body: Data? = nil, contentType: String = "application/json") async throws -> Data {
-        guard let client = connection, let session,
-              (session.user != nil && session.user?.id == userID) ||
-              (body == nil && userID == nil && session.publicRead == true)
-        else { throw WanderError.authentication }
+        guard let client = connection, let session else { throw WanderError.authentication }
+        guard session.permitsPhotoRequest(account: userID, writing: body != nil) else {
+            throw WanderError.authentication
+        }
         var request = try client.config.request(path, body: body, csrf: session.csrf, contentType: contentType)
         if body == nil { request.setValue("*/*", forHTTPHeaderField: "Accept") }
-        return try await checked(on: client) { try await client.data(request) }
+        return try await checked(on: client) { [request] in try await client.data(request) }
     }
 }
