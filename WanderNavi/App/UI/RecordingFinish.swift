@@ -46,7 +46,7 @@ struct RecordingFinish: View {
                     Text("Für eine Begehung brauchst du mindestens zwei GPS-Punkte in einem Abschnitt.")
                         .foregroundStyle(WanderTheme.warning).wanderRow()
                 } else if scope == nil {
-                    Text("Melde dich an, um die GPX später unter „Aufzeichnungen“ einer Tour zuzuordnen.")
+                    Text("Melde dich an, um die GPX später unter „Menü“ → „GPX-Aufzeichnungen“ einer Tour zuzuordnen.")
                         .foregroundStyle(WanderTheme.secondaryText).wanderRow()
                 } else {
                     assignment

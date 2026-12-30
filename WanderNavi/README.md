@@ -8,6 +8,8 @@ Mit WanderNavi ab iOS 17 kannst du auf dem iPhone Touren planen, Karten offline 
 2. Im Menü **Server und Anmeldung** öffnen. Die HTTPS-Hauptadresse deiner WanderNavi-Web-App eingeben und **Speichern und verbinden** wählen. Die App erkennt die Anmeldemethode automatisch.
 3. Bei **Mit Authentik anmelden** kann iOS deine bestehende Authentik-Sitzung in Safari nutzen. Bestätige bei Bedarf den zweiten Faktor. Wenn du dich in WanderNavi abmeldest, bleibt die Authentik-Sitzung in Safari bestehen. Für lokale Konten Benutzername und Passwort direkt in der App eingeben.
 
+Unter **Menü → Hilfe** findest du die Bedienhinweise auch ohne Netz und ohne Anmeldung. Tippe auf ein Thema, um den Text zu öffnen.
+
 ## Karte und Ortssuche
 
 Tippe auf der Karte oder in der Liste auf eine Tour oder einen Ort. Die Details öffnen sich am unteren Bildschirmrand. Ziehe die Leiste nach oben, um mehr zu sehen, oder nach unten, um Platz für die Karte zu schaffen.

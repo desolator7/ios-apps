@@ -374,6 +374,7 @@ struct Dashboard: View {
                 Divider()
                 Button("Aktualisieren", systemImage: "arrow.clockwise") { Task { await model.refresh(server) } }
                 Button("Server und Anmeldung", systemImage: "person.crop.circle") { connection = true }
+                Button("Hilfe", systemImage: "questionmark.circle") { model.sheet = .help }
             } label: { Image(systemName: "line.3.horizontal").frame(width: 44, height: 44) }
             .accessibilityLabel("Menü")
             if server.origin == nil || (!server.signedIn && server.session?.publicRead == false) {
@@ -542,6 +543,7 @@ struct Dashboard: View {
 
     @ViewBuilder private func sheetContents(_ sheet: MapSheet) -> some View {
         switch sheet {
+        case .help: HelpView()
         case .archive: ArchiveView()
         case .group: GroupView()
         case .search: AddressSearch(model: model)

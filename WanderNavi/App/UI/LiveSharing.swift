@@ -126,7 +126,7 @@ struct GroupView: View {
                     } else { Text("Warte auf GPS …").foregroundStyle(WanderTheme.mutedText) }
                     Button("Freigabe beenden", role: .destructive) { live.stop() }.tint(WanderTheme.error)
                 } else if !server.signedIn {
-                    Text("Bitte unter „Server“ anmelden.")
+                    Text("Melde dich unter „Menü“ → „Server und Anmeldung“ an.")
                 } else if !recorder.isRecording {
                     Text("Starte auf der Karte die Live-Navigation oder eine freie Aufzeichnung.")
                 } else if server.groups.isEmpty {

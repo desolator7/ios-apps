@@ -1,0 +1,85 @@
+import SwiftUI
+
+struct HelpView: View {
+    var body: some View {
+        List {
+            Section {
+                topic("Touren finden und sortieren", symbol: "line.3.horizontal.decrease.circle", """
+                    Fehlt eine ältere Tour? Wähle unter „Touren“ im Jahresfilter „Alle Jahre“. Standardmäßig siehst du das aktuelle und das vorige Jahr. Das Filtersymbol blendet Sportart und Jahr ein. Mit Konto kannst du auch nach Status und Sichtbarkeit filtern.
+
+                    „Nur im Kartenausschnitt“ begrenzt die Liste auf den sichtbaren Bereich. Unter „Sortierung“ kannst du mit „+ Kriterium“ erst nach Region und dann nach Strecke sortieren. „Alle Filter zurücksetzen“ behält die Sortierung bei.
+                    """)
+                topic("Karte offline mitnehmen", symbol: "arrow.down.circle", """
+                    Die App speichert geladene Vorschaubilder automatisch. Für die Topokarte öffne die Tour, tippe auf „Offline sichern“ und bestätige mit „Laden“. Lass die App geöffnet, bis „Offline bereit“ erscheint.
+
+                    Unter „Menü“ → „Offline-Karten“ kannst du einen Download fortsetzen. Öffne die gesicherte Tour vor dem Aufbruch im Flugmodus. Die Karte reicht rund 500 Meter zu beiden Seiten der Route.
+                    """)
+            } header: {
+                Text("Vor dem Start")
+            }
+            Section {
+                topic("Live navigieren oder frei aufzeichnen", symbol: "location.north.fill", """
+                    Öffne eine Tour mit Strecke und tippe auf „Live navigieren“. Die Karte folgt deinem Standort. Die geplante Route ist goldgelb, deine aufgezeichnete GPX-Spur pink gestrichelt.
+
+                    Für eine freie Aufnahme brauchst du keine Tour. Ist noch eine Route aktiv, wähle „Menü“ → „Route schließen“. Tippe unten rechts auf den Aufnahmekreis.
+                    """)
+                topic("Richtung und Abstand zur Route", symbol: "location", """
+                    Norden ist oben. Der Pfeil am blauen Punkt zeigt, in welche Richtung du dein iPhone hältst. Fehlt das Kompasssignal, kann er beim Gehen die Bewegungsrichtung anzeigen.
+
+                    Die dunkelrote gestrichelte Linie zeigt den kürzesten Abstand zur Route. Bei ungenauem GPS erscheint sie erst bei größerer Abweichung. Die Luftlinie kann durch unwegsames Gelände führen.
+
+                    Tippe auf „Luftlinie zur Route“, um deinen Standort und den nächsten Punkt der Route zusammen zu sehen. Mit dem Standortpfeil rechts folgt die Karte dir wieder.
+                    """)
+                topic("Unterwegs umplanen", symbol: "pencil", """
+                    „Menü“ → „Live-Route bearbeiten“ öffnet die ganze Route im Planer. Du brauchst eine Internetverbindung und eine Anmeldung. Ohne Bearbeitungsrecht kannst du eine private Kopie anlegen.
+
+                    Die Aufzeichnung läuft weiter. Nach dem Speichern wählst du „Übernehmen“ oder „Bisherige Route behalten“. Für die GPX schlägt die App später die ursprünglich gestartete Tour vor.
+                    """)
+                topic("Standort mit der Gruppe teilen", symbol: "person.2", """
+                    Melde dich an. Tippe während der Aufzeichnung auf „Live teilen“, wähle eine Gruppe und bestätige mit „Jetzt teilen“. Die Gruppe sieht deinen Standort mit GPS-Genauigkeit. Blickrichtung und GPX-Spur bleiben privat.
+
+                    Eine Pause beendet die Freigabe. Starte sie nach „Weiter“ bei Bedarf erneut. Bei Netzverlust kann die letzte Position noch bis zu zwei Minuten sichtbar bleiben.
+                    """)
+            } header: {
+                Text("Unterwegs")
+            }
+            Section {
+                topic("GPX einer Begehung zuordnen", symbol: "book.closed", """
+                    Tippe auf das Stoppsymbol und dann auf „Beenden“. Die App schlägt für deine Tour eine neue Begehung zum Aufnahmedatum vor. Du kannst die Tour wechseln oder eine Begehung ohne GPX wählen. Bestätige mit „Tour zuordnen“ und „Zuordnen“.
+
+                    Die GPX bleibt auf dem iPhone. Fehlt die Verbindung, holt die App die Übertragung nach, sobald du mit demselben Konto auf demselben Server wieder online bist.
+
+                    Mit „GPX unzugeordnet speichern“ kannst du die Datei später unter „Menü“ → „GPX-Aufzeichnungen“ zuordnen oder teilen. „Verwerfen“ löscht die Aufnahme nach deiner Bestätigung.
+                    """)
+                topic("Fotos in der Nähe finden", symbol: "photo.on.rectangle", """
+                    Öffne in der Tour oder am Ort „Fotos“ und wähle ein Album, das du bearbeiten darfst. Tippe auf „Fotos hinzufügen“. Wähle „WanderNavi“ für vorhandene Bilder oder „iPhone“ für freigegebene Fotos auf deinem Gerät.
+
+                    Vergrößere den Umkreis, wenn ein Bild fehlt. Bilder ohne Aufnahmeort findest du unter „Alle Fotos“. Prüfe „Aufnahmeort mitsenden“, bevor du den Upload vom iPhone bestätigst.
+                    """)
+            } header: {
+                Text("Nach der Tour")
+            } footer: {
+                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Text("Ver. \(version)").font(.caption2).foregroundStyle(WanderTheme.mutedText)
+                }
+            }
+        }
+        .wanderList()
+        .navigationTitle("Hilfe")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func topic(_ title: String, symbol: String, _ answer: String) -> some View {
+        DisclosureGroup {
+            Text(answer)
+                .font(.callout)
+                .foregroundStyle(WanderTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 4)
+        } label: {
+            Label(title, systemImage: symbol)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .wanderRow()
+    }
+}
