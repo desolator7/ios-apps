@@ -10,8 +10,8 @@ android {
         applicationId = "org.wandernavi.android"
         minSdk = 34
         targetSdk = 37
-        versionName = "161.26.018"
-        versionCode = 26018
+        versionName = "161.26.019"
+        versionCode = 26019
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes { debug { applicationIdSuffix = ".debug" } }

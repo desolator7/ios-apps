@@ -2,9 +2,9 @@ name: WanderNavi für iPhone
 on:
   push:
     branches: ['**']
-    paths: ['WanderNavi/**', '.github/workflows/wandernavi.yml']
+    paths: ['WanderNavi/**', 'shared/**', '.github/workflows/wandernavi.yml']
   pull_request:
-    paths: ['WanderNavi/**', '.github/workflows/wandernavi.yml']
+    paths: ['WanderNavi/**', 'shared/**', '.github/workflows/wandernavi.yml']
   workflow_dispatch:
 
 permissions:

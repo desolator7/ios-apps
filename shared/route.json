@@ -1,0 +1,15 @@
+{
+  "id": 42, "name": "Talweg", "revision": 7, "duration": 900,
+  "segments": [
+    {"points": [[0, 0, 110, 0], [0.01, 0, 115, 100], [0.02, 0, 125, 800]]},
+    {"points": [[0.04, 0, 50, 0], [0.05, 0, 60, 100]]}
+  ],
+  "waypoints": [
+    {"id": 1, "name": "Hinweis", "role": "note", "lat": 0, "lon": 0.003},
+    {"id": 2, "name": "Hütte", "role": "via", "lat": 0, "lon": 0.01}
+  ],
+  "visits": [{"id": 4, "date": "2026-03-22", "track": null}],
+  "photos": ["/api/assets/10"],
+  "photo_info": {"/api/assets/10": {"id": 10, "photo_id": 5, "own": true}},
+  "editable": true
+}
