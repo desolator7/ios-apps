@@ -89,7 +89,11 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val density=LocalDensity.current.density
     val dark=isSystemInDarkTheme()
-    val view=remember { MapLibre.getInstance(context); MapView(context).also { it.onCreate(null) } }
+    val view=remember {
+        MapLibre.getInstance(context)
+        val options=MapLibreMapOptions.createFromAttributes(context).textureMode(true)
+        MapView(context,options).also { it.onCreate(null) }
+    }
     val alive=remember(view) {java.util.concurrent.atomic.AtomicBoolean(true)}
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     val update by rememberUpdatedState(onMove)
@@ -169,10 +173,16 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         for(attempt in 0..2) {
             try {
                 val spec=style(base,dark,offline)
-                if(alive.get()) engine.setStyle(Style.Builder().fromJson(spec))
+                if(alive.get()) {
+                    if(BuildConfig.DEBUG) android.util.Log.d("WanderMap","Loading style $base")
+                    engine.setStyle(Style.Builder().fromJson(spec)) {
+                        if(BuildConfig.DEBUG) android.util.Log.d("WanderMap","Loaded style $base")
+                    }
+                }
                 return@LaunchedEffect
             } catch(e: CancellationException) {throw e}
             catch(e: Exception) {
+                if(BuildConfig.DEBUG) android.util.Log.d("WanderMap","Style $base: ${e.javaClass.simpleName}")
                 if(attempt<2) delay(1000L shl attempt)
                 else if(alive.get()) { failed=true;error() }
             }

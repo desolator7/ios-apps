@@ -103,7 +103,7 @@ jobs:
           runner=$app.test/androidx.test.runner.AndroidJUnitRunner
           adb shell am instrument -w -e class org.wandernavi.AppTest "$runner" | tee results.txt
           adb logcat -d -b crash > crash.log
-          adb logcat -d | grep -Ei 'maplibre|mbgl|failed to load' | tail -100 > map.log || true
+          adb logcat -d | grep -Ei 'maplibre|mbgl|WanderMap' | tail -300 > map.log || true
           adb exec-out screencap -p > screen.png
           adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/offline.png . || true
           adb pull /sdcard/Android/data/org.wandernavi.android.debug/files/tour.png .

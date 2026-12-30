@@ -77,8 +77,11 @@ class AppTest {
             compose.onNodeWithText("Offline bereit",substring=true).assertExists()
             val device=InstrumentationRegistry.getInstrumentation().uiAutomation
             var hasTile=false
-            for(attempt in 0..15) {
-                Thread.sleep(1000)
+            // Allow recompositions after native MapLibre readiness and file I/O.
+            // Sleeping alone leaves the Compose test clock stopped.
+            for(attempt in 0..24) {
+                Thread.sleep(500)
+                compose.waitForIdle()
                 val screen=device.takeScreenshot()
                 var matches=0
                 for(y in screen.height/6..screen.height/2 step 17) {
@@ -94,7 +97,7 @@ class AppTest {
                     }
                 }
                 hasTile=matches>=80
-                if(hasTile || attempt==15) {
+                if(hasTile || attempt==24) {
                     File(compose.activity.getExternalFilesDir(null),"offline.png").outputStream().use {
                         screen.compress(Bitmap.CompressFormat.PNG,100,it)
                     }
@@ -114,7 +117,10 @@ class AppTest {
         }
         compose.onNodeWithText("Live navigieren").assertIsDisplayed()
         compose.onNodeWithText("Offline sichern").assertExists()
-        Thread.sleep(12000)
+        repeat(24) {
+            Thread.sleep(500)
+            compose.waitForIdle()
+        }
         val device=InstrumentationRegistry.getInstrumentation().uiAutomation
         val file=File(compose.activity.getExternalFilesDir(null),"tour.png")
         val bitmap=device.takeScreenshot()
