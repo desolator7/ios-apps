@@ -1,0 +1,44 @@
+name: WanderNavi Android
+on:
+  push:
+    paths: ['WanderNaviAndroid/**', 'shared/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['WanderNaviAndroid/**', 'shared/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: WanderNaviAndroid
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - run: ./gradlew testDebugUnitTest assembleDebug assembleRelease assembleDebugAndroidTest
+      - name: Verify package metadata
+        run: |
+          cd app/build/outputs/apk/release
+          test -s app-release-unsigned.apk
+          "$ANDROID_HOME"/build-tools/$(ls "$ANDROID_HOME"/build-tools | sort -V | tail -1)/aapt dump badging app-release-unsigned.apk | head -1 > package.txt
+          grep "name='org.wandernavi.android'" package.txt
+          sha256sum app-release-unsigned.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: WanderNavi-Android
+          path: WanderNaviAndroid/app/build/outputs/apk/release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: WanderNavi-Test
+          path: WanderNaviAndroid/app/build/outputs/apk/debug/*.apk
