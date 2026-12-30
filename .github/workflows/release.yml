@@ -34,18 +34,19 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             MARKETING_VERSION="1.0.$GITHUB_RUN_NUMBER" build
-      - name: IPA und SideStore-Quelle prüfen
+      - name: IPA prüfen
         run: |
           mkdir Payload
           cp -R "$RUNNER_TEMP/products/HalloWelt.app" Payload/
           lipo Payload/HalloWelt.app/HalloWelt -verify_arch arm64
           zip -qry HalloWelt.ipa Payload
           cp HalloWelt/Assets.xcassets/AppIcon.appiconset/Icon.png Icon.png
-          python3 source.py
-      - name: GitHub Release veröffentlichen
+      - name: SideStore-Quelle aktualisieren und Release veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download --pattern apps.json
+          python3 source.py HalloWelt.ipa
           gh release create "v1.0.$GITHUB_RUN_NUMBER" HalloWelt.ipa Icon.png apps.json \
             --target "$GITHUB_SHA" --latest --title "Hallo Welt 1.0.$GITHUB_RUN_NUMBER" \
             --notes "Unsignierte Test-App ab iOS 16. Mit SideStore installieren."

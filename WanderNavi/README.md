@@ -4,14 +4,14 @@ Die App ab iOS 17 ist ein zweiter Client für WanderNavi. Beide Clients lesen di
 
 ## Installieren und verbinden
 
-1. Auf GitHub unter **Releases** die gewünschte WanderNavi-Version öffnen und `WanderNavi.ipa` herunterladen. Die IPA ist unsigniert. In SideStore unter **My Apps → +** die Datei zum Signieren und Installieren auswählen.
+1. In SideStore die [gemeinsame Quelle](../README.md#gemeinsame-sidestore-quelle) hinzufügen und **WanderNavi** installieren. Alternativ auf GitHub unter **Releases** die unsignierte `WanderNavi.ipa` herunterladen und in SideStore unter **My Apps → +** auswählen.
 2. Unter **Server** die HTTPS-Domain der WanderNavi-Instanz und bei OIDC den Host von Authentik eintragen. „Speichern und verbinden“ lädt `/api/session`. Die App bietet anschließend die vom Server gemeldete Anmeldemethode an. Aktualisiere die Tourenliste durch Herunterziehen.
 
 ## App bauen
 
 Für einen eigenen Build mit Xcode 16 oder neuer `WanderNavi.xcodeproj` öffnen, unter „Signing & Capabilities“ das eigene Team wählen und ein iPhone als Ziel verwenden. Für die Ortung im Hintergrund muss der Modus „Location updates“ aktiv bleiben.
 
-Die GitHub-Action **WanderNavi für iPhone** baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases. Die SideStore-Quelle für „Hallo Welt“ bleibt getrennt.
+Die GitHub-Action **WanderNavi für iPhone** baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases und in der gemeinsamen SideStore-Quelle.
 
 Wer beide Projekte lokal hat, kann die Standardwerte vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `ios-apps/WanderNavi` ausführen.
 
