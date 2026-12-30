@@ -249,7 +249,7 @@ private actor TopoSource {
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 25
         config.httpAdditionalHeaders = [
-            "User-Agent": "WanderNavi iOS (https://github.com/desolator7/ios-apps)",
+            "User-Agent": "WanderNavi iOS (mobile-apps)",
             "Accept": "image/png"
         ]
         session = URLSession(configuration: config)

@@ -65,7 +65,7 @@ Für einen eigenen Build mit Xcode 16 oder neuer `WanderNavi.xcodeproj` öffnen,
 
 Die GitHub-Action **WanderNavi für iPhone** baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases und in der gemeinsamen SideStore-Quelle.
 
-Wer beide Projekte lokal hat, kann die Hauptadresse vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `ios-apps/WanderNavi` ausführen.
+Wer beide Projekte lokal hat, kann die Hauptadresse vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `mobile-apps/WanderNavi` ausführen.
 
 ```sh
 python3 Server/configure.py /pfad/zu/wandernavi/.env

@@ -1,20 +1,16 @@
-# iOS-Apps
+# Mobile Apps
 
 [WanderNavi für iPhone](WanderNavi/README.md) verbindet Karten, Tourenplanung, Fotos und GPX-Aufzeichnung. Die Live-Freigabe in Gruppen erfordert eine separat installierte Servererweiterung.
 
 ## Gemeinsame SideStore-Quelle
 
-Füge in SideStore unter **Sources → +** diese Adresse hinzu, um WanderNavi und Hallo Welt zu installieren und zu aktualisieren.
-
-```text
-https://github.com/desolator7/ios-apps/releases/latest/download/apps.json
-```
+Öffne in der [neuesten Veröffentlichung](../../releases/latest) die Liste **Assets**. Kopiere die Linkadresse von `apps.json` und füge sie in SideStore unter **Sources → +** ein. Die Quelle enthält WanderNavi und Hallo Welt.
 
 ## Hallo Welt für SideStore
 
 Eine kleine SwiftUI-App für iPhone und iPad ab iOS 16. Sie benötigt keine besonderen Berechtigungen.
 
-Alternativ die [IPA herunterladen](https://github.com/desolator7/ios-apps/releases/latest/download/HalloWelt.ipa) und über **My Apps → +** öffnen. SideStore signiert die App auf dem Gerät.
+Alternativ die [IPA herunterladen](../../releases/latest/download/HalloWelt.ipa) und über **My Apps → +** öffnen. SideStore signiert die App auf dem Gerät.
 
 Zum Testen auf **Zurückwinken** tippen. Nach „Hallo zurück!“ führt **Nochmal** zur Weltkugel zurück.
 
