@@ -20,6 +20,7 @@ final class OfflineStore: ObservableObject {
 
     private var disk: OfflineDisk?
     private var thumbnails: TourThumbnailCache?
+    private var thumbnailRetries = [Int: Task<Void, Never>]()
     private var job: Task<Void, Never>?
     private var overlays: [Int: MKTileOverlay] = [:]
     private let source = TopoSource()
@@ -27,6 +28,8 @@ final class OfflineStore: ObservableObject {
     func select(scope: String?) async {
         guard scope != self.scope else { return }
         cancel()
+        for task in thumbnailRetries.values { task.cancel() }
+        thumbnailRetries.removeAll()
         if let previous = thumbnails { Task { await previous.cancel() } }
         thumbnails = nil
         disk = nil
@@ -105,11 +108,54 @@ final class OfflineStore: ObservableObject {
 
     func thumbnail(_ request: ThumbnailRequest, server: WanderServer) async throws -> Data? {
         guard let thumbnails, scope == request.scope, server.scope == scope else { return nil }
+        if !request.offline, let current = server.tours.first(where: { $0.id == request.cover.id }),
+           TourCover(current) != request.cover { return nil }
         let result = try await thumbnails.image(request.cover, offline: request.offline) {
             try await server.thumbnail(request.cover, scope: request.scope)
         }
         guard self.thumbnails === thumbnails, server.scope == request.scope else { return nil }
         return result
+    }
+
+    func refreshThumbnail(for tour: Tour, server: WanderServer) async {
+        guard let scope, let disk, let thumbnails, tour.isDetail else { return }
+        let id = tour.id
+        @MainActor func current() -> Bool {
+            self.disk === disk && self.thumbnails === thumbnails && server.scope == scope &&
+            server.tours.contains { $0.id == id && $0.revision == tour.revision && $0.cover == tour.cover }
+        }
+        guard current() else { return }
+        thumbnailRetries.removeValue(forKey: id)?.cancel()
+        await thumbnails.prepareUpdate(tour)
+        guard current() else { return }
+        do {
+            if try await disk.updatePhotos(tour) {
+                guard current() else { return }
+                if let index = packages.firstIndex(where: { $0.id == id && $0.tour.revision == tour.revision }) {
+                    packages[index].tour = tour
+                    await thumbnails.pin(packages.map(\.tour))
+                } else {
+                    await reload(disk)
+                }
+            }
+        } catch {
+            if current() { message = "Die Fotodaten der Offline-Tour konnten nicht aktualisiert werden." }
+        }
+        guard current(), let cover = TourCover(tour) else { return }
+        let request = ThumbnailRequest(scope: scope, cover: cover, offline: false)
+        do {
+            _ = try await thumbnail(request, server: server)
+        } catch TourThumbnailCache.Failure.pending {
+            // A saved gallery must also finish refreshing after the list row disappears.
+            guard current(), packages.contains(where: { TourCover($0.tour) == cover }) else { return }
+            thumbnailRetries[id] = Task { [weak self, weak server] in
+                do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                guard let self, let server else { return }
+                defer { if !Task.isCancelled { self.thumbnailRetries[id] = nil } }
+                guard self.disk === disk, self.packages.contains(where: { TourCover($0.tour) == cover }) else { return }
+                _ = try? await self.thumbnail(request, server: server)
+            }
+        } catch { /* The route outline remains available until the next online load. */ }
     }
 
     private func saveThumbnail(_ tour: Tour, server: WanderServer, disk: OfflineDisk) async {
@@ -150,7 +196,14 @@ final class OfflineStore: ObservableObject {
     private func update(_ package: OfflinePackage, disk: OfflineDisk) {
         guard self.disk === disk else { return }
         if let index = packages.firstIndex(where: { $0.id == package.id }) {
-            packages[index] = package
+            // Later tile callbacks still carry the snapshot from download start.
+            // Preserve gallery changes made while these tiles were being fetched.
+            if packages[index].tour.revision == package.tour.revision, package.count > packages[index].count {
+                packages[index].count = package.count
+                packages[index].bytes = package.bytes
+            } else {
+                packages[index] = package
+            }
         } else {
             packages.append(package)
         }
@@ -162,6 +215,7 @@ final class OfflineStore: ObservableObject {
 
     func delete(_ tour: Tour) async {
         guard available, let disk else { return }
+        thumbnailRetries.removeValue(forKey: tour.id)?.cancel()
         overlays[tour.id] = nil
         do {
             try await disk.delete(tour)

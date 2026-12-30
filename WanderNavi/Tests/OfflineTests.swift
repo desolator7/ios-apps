@@ -2,12 +2,59 @@ import XCTest
 @testable import WanderCore
 
 final class OfflineTests: XCTestCase {
-    private func tour(_ id: Int = 1, points: String = "[[0,0,210,0],[0.001,0,260,90]]") throws -> Tour {
+    private func tour(_ id: Int = 1, points: String = "[[0,0,210,0],[0.001,0,260,90]]",
+                      revision: Int = 5, photo: Int? = nil) throws -> Tour {
+        let cover = photo.map { "\"/api/tours/\(id)/thumbnail?v=\(revision)-\($0)\"" } ?? "null"
         let json = """
-        {"id":\(id),"revision":5,"name":"Talweg","segments":[{"points":\(points)}],
+        {"id":\(id),"revision":\(revision),"name":"Talweg","cover":\(cover),"segments":[{"points":\(points)}],
          "waypoints":[{"id":7,"name":"Ziel","lon":0.001,"lat":0}]}
         """
         return try JSONDecoder().decode(Tour.self, from: Data(json.utf8))
+    }
+
+    func testUpdatingOlderPackageWithoutCoverPreservesTilesAndNewPinAcrossLaunches() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let disk = OfflineDisk(directory: folder)
+        let images = folder.appendingPathComponent("Thumbnails")
+        let cache = TourThumbnailCache(directory: images, budget: 0) { _ in true }
+        let original = try tour(), updated = try tour(photo: 39)
+        let cover = try XCTUnwrap(TourCover(updated))
+        _ = try await disk.restore()
+        try await disk.download(original, fetch: { _ in Data([1]) }, progress: { _ in })
+        let packages = try await disk.restore()
+        let initial = try XCTUnwrap(packages.first)
+        XCTAssertNil(initial.tour.cover)
+        await cache.pin([original])
+        await cache.prepareUpdate(updated)
+        let changed = try await disk.updatePhotos(updated)
+        XCTAssertTrue(changed)
+        await cache.pin([updated])
+        _ = try await cache.image(cover, offline: false) { Data([7]) }
+
+        let reopened = OfflineDisk(directory: folder)
+        let saved = try await reopened.restore()
+        let restored = try XCTUnwrap(saved.first)
+        XCTAssertEqual(restored.tour, updated)
+        XCTAssertEqual(restored.tiles, initial.tiles)
+        XCTAssertEqual(restored.bytes, initial.bytes)
+        XCTAssertTrue(restored.ready)
+        let offline = TourThumbnailCache(directory: images, budget: 0) { _ in true }
+        await offline.pin([restored.tour])
+        let hit = try await offline.image(cover, offline: true) { XCTFail("Offline fetch"); return Data() }
+        XCTAssertEqual(hit, Data([7]))
+
+        for invalid in [try tour(2, photo: 1), try tour(revision: 6, photo: 1), updated.asSummary()] {
+            let replaced = try await reopened.updatePhotos(invalid)
+            XCTAssertFalse(replaced)
+        }
+        let unchanged = try await reopened.restore()
+        XCTAssertEqual(unchanged.map(\.tour), [updated])
+        let removed = try await reopened.updatePhotos(original)
+        XCTAssertTrue(removed)
+        let cleared = try await OfflineDisk(directory: folder).restore()
+        XCTAssertNil(cleared.first?.tour.cover)
+        XCTAssertEqual(cleared.first?.tiles, initial.tiles)
     }
 
     func testEquatorialCorridorKeepsWholeZoomLevels() throws {

@@ -51,6 +51,13 @@ struct HelpView: View {
 
                     Mit „GPX unzugeordnet speichern“ kannst du die Datei später unter „Menü“ → „GPX-Aufzeichnungen“ zuordnen oder teilen. „Verwerfen“ löscht die Aufnahme nach deiner Bestätigung.
                     """)
+                topic("Tourvorschau und Fotoaktionen", symbol: "star", """
+                    Öffne unter „Fotos“ ein Bild der Tour oder einer Begehung und tippe auf „Als Vorschaubild verwenden“. Dafür brauchst du Bearbeitungsrechte an der Tour. Ein Stern markiert das gewählte Bild. Tippe bei diesem Foto auf „Nur Karte verwenden“, um die Vorschau zurückzusetzen.
+
+                    Über die drei Punkte siehst du die Zuordnungen. Mit „Auch zuordnen“ fügst du das Bild einem weiteren Album hinzu. Prüfe vor dem Bestätigen, wer Zugriff hat.
+
+                    Änderungen am Aufnahmeort eigener Fotos gelten für alle Galerien. Entfällt die letzte Zuordnung, löscht WanderNavi das Foto nach deiner Bestätigung.
+                    """)
                 topic("Fotos in der Nähe finden", symbol: "photo.on.rectangle", """
                     Öffne in der Tour oder am Ort „Fotos“ und wähle ein Album, das du bearbeiten darfst. Tippe auf „Fotos hinzufügen“. Wähle „WanderNavi“ für vorhandene Bilder oder „iPhone“ für freigegebene Fotos auf deinem Gerät.
 

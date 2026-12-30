@@ -150,6 +150,7 @@ final class WanderServer: ObservableObject {
     var groups: [WanderGroup] { session?.groups ?? [] }
 
     private weak var planner: PlannerLogin?
+    private var listVersion = UUID()
     private var connection: Connection? {
         willSet {
             if connection !== newValue { planner?.invalidate() }
@@ -250,8 +251,22 @@ final class WanderServer: ObservableObject {
         let info = try await refreshSession(on: client)
         guard client === connection else { throw CancellationError() }
         guard info.user != nil || info.publicRead == true else { tours = []; return }
+        let version = listVersion
         let result: [Tour] = try await send(client.config.request("/api/tours"), on: client)
+        // A photo or visit update that completed during this request is newer.
+        guard version == listVersion else { return }
         tours = result
+    }
+
+    func applyPhotoUpdate(_ tour: Tour) {
+        guard session?.permitsPhotoRequest(account: userID, writing: false) == true, tour.isDetail else { return }
+        listVersion = UUID()
+        if let index = tours.firstIndex(where: { $0.id == tour.id }) {
+            tours[index] = tour.asSummary()
+        } else {
+            // A saved package can open before the first successful list refresh.
+            tours.append(tour.asSummary())
+        }
     }
 
     func detail(_ id: Int) async throws -> Tour {
@@ -292,7 +307,10 @@ final class WanderServer: ObservableObject {
                                                assignment: assignment, csrf: session.csrf)
         let updated: Tour = try await send(request, on: client)
         guard updated.id == assignment.target.id, updated.isDetail else { throw WanderError.invalidResponse }
-        if let i = tours.firstIndex(where: { $0.id == updated.id }) { tours[i] = updated }
+        if let i = tours.firstIndex(where: { $0.id == updated.id }) {
+            listVersion = UUID()
+            tours[i] = updated.asSummary()
+        }
     }
 
     func login(username: String, password: String) async throws {

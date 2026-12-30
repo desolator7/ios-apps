@@ -104,14 +104,15 @@ struct Tour: Identifiable, Codable, Hashable {
     let isLoop: Bool?
     let openStage: Bool
     let cover: String?
+    let thumbnailPhoto: Int?
     let plannedDate: String?
     let visitYears: [Int]
-    let photos: [String]
-    let photoInfo: [String: PhotoInfo]
-    let waypoints: [TourWaypoint]
-    let visits: [TourVisit]
-    private let line: [[RoutePoint]]
-    private let segments: [Segment]?
+    private(set) var photos: [String]
+    private(set) var photoInfo: [String: PhotoInfo]
+    private(set) var waypoints: [TourWaypoint]
+    private(set) var visits: [TourVisit]
+    private var line: [[RoutePoint]]
+    private var segments: [Segment]?
     private struct Segment: Codable, Hashable {
         let points: [RoutePoint]
         let mode: String?
@@ -125,10 +126,22 @@ struct Tour: Identifiable, Codable, Hashable {
     var isDetail: Bool { segments != nil }
     var lines: [[RoutePoint]] { segments?.map(\.points) ?? line }
 
+    /// Keep the latest list metadata and versioned cover without retaining the open galleries.
+    func asSummary() -> Tour {
+        var copy = self
+        copy.line = overview
+        copy.segments = nil
+        copy.waypoints = []
+        copy.visits = []
+        copy.photos = []
+        copy.photoInfo = [:]
+        return copy
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, revision, name, location, description, activity, distance, duration,
              ascent, descent, planned, waypoints, visits, line, segments
-        case completed, visibility, editable, owner, photos, cover, photoInfo = "photo_info"
+        case completed, visibility, editable, owner, photos, cover, photoInfo = "photo_info", thumbnailPhoto = "thumbnail_photo"
         case updatedAt = "updated_at", lastVisit = "last_visit", isLoop = "is_loop", openStage = "open_stage"
         case plannedDate = "planned_date", createdAt = "created_at", visitYears = "visit_years"
     }
@@ -159,6 +172,7 @@ struct Tour: Identifiable, Codable, Hashable {
         isLoop = try c.decodeIfPresent(Bool.self, forKey: .isLoop)
         openStage = try c.decodeIfPresent(Bool.self, forKey: .openStage) ?? false
         cover = try c.decodeIfPresent(String.self, forKey: .cover)
+        thumbnailPhoto = try c.decodeIfPresent(Int.self, forKey: .thumbnailPhoto)
         plannedDate = try c.decodeIfPresent(String.self, forKey: .plannedDate)
         visitYears = try c.decodeIfPresent([Int].self, forKey: .visitYears) ?? []
         photos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []

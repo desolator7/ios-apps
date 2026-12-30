@@ -53,6 +53,10 @@ Mit **GPX unzugeordnet speichern** bleibt der Track auf dem iPhone. Unter **GPX-
 
 Suche im Umkreis eines Orts oder Wegpunkts oder entlang der Tour. Du kannst 50 m, 250 m, 1 km oder 5 km wählen. Bilder ohne Aufnahmeort findest du unter **Alle Fotos**. Die Kartenebene **Fotos** zeigt Bilder mit bekannter Position.
 
+Für die Tourvorschau öffne ein Bild der Tour oder einer Begehung und wähle **Als Vorschaubild verwenden**. Dafür brauchst du Bearbeitungsrechte an der Tour. Der Stern in der Galerie markiert das Bild. Mit **Nur Karte verwenden** setzt du die Vorschau zurück. Die App aktualisiert auch die Vorschau einer offline gesicherten Tour mit demselben Routenstand.
+
+Über die drei Punkte am Foto kannst du Zuordnungen ansehen und das Bild einer weiteren Tour, einem Wegpunkt, einer eigenen Begehung oder einem Ort zuordnen. Den Aufnahmeort eigener Fotos kannst du auf der Karte ändern oder entfernen. Die Änderung gilt für alle Galerien. Fotos aus Begehungen entfernst du in der jeweiligen Begehung. Beim Entfernen der letzten Zuordnung löscht WanderNavi das Foto nach deiner Bestätigung.
+
 Prüfe vor der Bestätigung die angezeigte Sichtbarkeit. Wer das Album sehen kann, sieht auch die enthaltenen Fotos und ihre Aufnahmeorte. Fotos einer Begehung erscheinen ebenfalls in der Tourgalerie. Datum, Notizen und GPX der Begehung bleiben persönlich.
 
 ## App bauen

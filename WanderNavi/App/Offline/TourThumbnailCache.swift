@@ -7,7 +7,8 @@ struct TourCover: Hashable {
     let photo: Int
 
     var path: String { "/api/tours/\(id)/thumbnail?v=\(revision)-\(photo)" }
-    fileprivate var fileName: String { "\(id)-\(revision).thumb" }
+    fileprivate var fileName: String { Self.fileName(id: id, revision: revision) }
+    fileprivate static func fileName(id: Int, revision: Int) -> String { "\(id)-\(revision).thumb" }
 
     init?(_ tour: Tour) {
         guard tour.id > 0, tour.revision > 0, let value = tour.cover,
@@ -28,6 +29,7 @@ actor TourThumbnailCache {
 
     private struct Record: Codable {
         let path: String
+        let savedPath: String?
         let bytes: Data
     }
 
@@ -106,6 +108,24 @@ actor TourThumbnailCache {
         discard(name)
     }
 
+    /// Retire the previous image before the new manifest can be read offline.
+    /// A visible row may already have started or finished the new download.
+    func prepareUpdate(_ tour: Tour) {
+        loadIndex()
+        let name = TourCover.fileName(id: tour.id, revision: tour.revision)
+        let cover = TourCover(tour)
+        if let download = active[name], download.cover != cover {
+            download.task.cancel()
+            active[name] = nil
+        }
+        if pinned[name] != nil { pinned[name] = cover }
+        if let cover {
+            _ = cached(cover, offline: false)
+        } else {
+            discard(name)
+        }
+    }
+
     func cancel() {
         for download in active.values { download.task.cancel() }
         active.removeAll()
@@ -114,13 +134,17 @@ actor TourThumbnailCache {
     private func cached(_ cover: TourCover, offline: Bool) -> Data? {
         let name = cover.fileName
         guard sizes[name] != nil else { return nil }
-        // A saved manifest can predate a photo change. Without the live summary
-        // use the most recent image fetched for that exact saved route revision.
         guard let data = try? Data(contentsOf: directory.appendingPathComponent(name)),
               let record = try? PropertyListDecoder().decode(Record.self, from: data),
-              record.path == cover.path || (offline && pinned[name] == cover),
               valid(record.bytes) else {
             discard(name)
+            return nil
+        }
+        // A list refresh can fetch a newer image before the offline manifest
+        // changes. Only allow the specific older pin observed at download time.
+        guard record.path == cover.path ||
+              (offline && pinned[name] == cover && record.savedPath == cover.path) else {
+            if !offline { discard(name) }
             return nil
         }
         touch(name)
@@ -133,7 +157,7 @@ actor TourThumbnailCache {
 
     private func store(_ bytes: Data, for cover: TourCover) {
         let name = cover.fileName
-        let record = Record(path: cover.path, bytes: bytes)
+        let record = Record(path: cover.path, savedPath: pinned[name]?.path, bytes: bytes)
         do {
             let encoded = try PropertyListEncoder().encode(record)
             try encoded.write(to: directory.appendingPathComponent(name), options: .atomic)

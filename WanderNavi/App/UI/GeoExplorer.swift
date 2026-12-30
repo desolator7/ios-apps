@@ -220,6 +220,34 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
         } catch { if !Task.isCancelled { hint = error.localizedDescription } }
     }
 
+    // A changed capture location also affects this photo in other galleries.
+    // Ask the server for each context's fallback marker after removing a GPS point.
+    func reloadPhotoLocations(_ photoID: Int, server: WanderServer) async {
+        let version = refreshID
+        let scope = server.scope
+        func contains(_ info: [String: PhotoInfo]) -> Bool {
+            info.values.contains { $0.photoID == photoID }
+        }
+        do {
+            if places.contains(where: { contains($0.photoInfo) }) {
+                let fresh: [MapPlace] = try await server.query("/api/pois")
+                guard server.scope == scope, refreshID == version else { return }
+                places = fresh
+                if let place { self.place = fresh.first { $0.id == place.id } }
+            }
+            if let active, active.id != selected?.id, contains(active.photoInfo) {
+                let tour = try await server.detail(active.id)
+                guard server.scope == scope, refreshID == version,
+                      self.active?.id == tour.id, self.active?.revision == tour.revision else { return }
+                self.active = tour
+            }
+        } catch {
+            if server.scope == scope && refreshID == version {
+                hint = "Einige Aufnahmeorte konnten nicht aktualisiert werden."
+            }
+        }
+    }
+
     func loadPhotos(_ server: WanderServer) async {
         guard settings.photos, online, server.signedIn || server.session?.publicRead == true else {
             images = [:]

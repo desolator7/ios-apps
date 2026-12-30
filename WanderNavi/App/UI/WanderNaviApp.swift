@@ -247,7 +247,9 @@ struct Dashboard: View {
     var body: some View {
         layout
             .sheet(item: $model.sheet) { sheet in
-                if sheet == .photos { PhotoViewer(paths: model.preview) }
+                if sheet == .photos {
+                    PhotoViewer(paths: model.preview, album: previewAlbum, scope: server.scope, onChange: updatePhotos)
+                }
                 else {
                     NavigationStack {
                         sheetContents(sheet)
@@ -556,27 +558,63 @@ struct Dashboard: View {
                         Button {
                             model.sheet = nil
                             open(package.tour)
-                        } label: { TourRow(tour: package.tour) }
+                        } label: { TourRow(tour: package.tour, offlineOnly: !model.online) }
                         PackageControls(tour: package.tour)
                     }.wanderRow()
                 }
             }.wanderList().navigationTitle("Offline-Karten")
         case .gallery:
             if let tour = model.selected {
-                PhotoGallery(tour: tour, waypointID: model.waypoint?.id) { data in
-                    guard let update = try? JSONDecoder().decode(Tour.self, from: data), update.id == tour.id else { return }
-                    model.selected = update
-                    if let stop = model.waypoint { model.waypoint = update.waypoints.first { $0.id == stop.id } }
-                    if model.active?.id == update.id && model.active?.revision == update.revision { model.active = update }
-                    model.refreshID += 1
-                }
+                PhotoGallery(tour: tour, waypointID: model.waypoint?.id, onChange: updatePhotos)
             } else if let place = model.place {
-                PhotoGallery(placeID: place.id, name: place.name, visibility: place.visibility, editable: place.editable,
-                             latitude: place.lat, longitude: place.lon, photos: place.photos) { data in
-                    if let update = try? JSONDecoder().decode(MapPlace.self, from: data), update.id == place.id { model.update(update) }
-                }
+                PhotoGallery(place: place, onChange: updatePhotos)
             }
         case .photos: EmptyView()
+        }
+    }
+
+    // Only offer edits when the whole preview belongs to a known album.
+    // A group of nearby map photos can span unrelated galleries.
+    private var previewAlbum: PhotoAlbum? {
+        guard !model.preview.isEmpty else { return nil }
+        if let tour = model.selected {
+            let target = model.waypoint.map { PhotoTarget.waypoint(tour: tour.id, id: $0.id) } ?? .tour(tour.id)
+            if let album = PhotoAlbum.albums(for: tour).first(where: { $0.id == target }),
+               Set(model.preview) == Set(album.paths) { return album }
+        } else if let place = model.place, Set(model.preview) == Set(place.photos) {
+            return .place(id: place.id, name: place.name, visibility: place.visibility, editable: place.editable,
+                          latitude: place.lat, longitude: place.lon, photos: place.photos, photoInfo: place.photoInfo)
+        }
+        return nil
+    }
+
+    private func updatePhotos(_ target: PhotoTarget, _ data: Data, _ movedPhotoID: Int?) throws {
+        guard let scope = server.scope else { throw WanderError.authentication }
+        switch target {
+        case .place(let id):
+            let place = try JSONDecoder().decode(MapPlace.self, from: data)
+            guard place.id == id else { throw WanderError.invalidResponse }
+            model.update(place)
+        case .tour(let id), .visit(let id, _), .waypoint(let id, _):
+            let tour = try JSONDecoder().decode(Tour.self, from: data)
+            guard tour.id == id, tour.isDetail else { throw WanderError.invalidResponse }
+            server.applyPhotoUpdate(tour)
+            if model.selected?.id == id {
+                model.selected = tour
+                if let stop = model.waypoint { model.waypoint = tour.waypoints.first { $0.id == stop.id } }
+            }
+            if model.active?.id == id && model.active?.revision == tour.revision { model.active = tour }
+            Task {
+                guard server.scope == scope else { return }
+                await offline.refreshThumbnail(for: tour, server: server)
+            }
+        }
+        model.refreshID += 1
+        if let movedPhotoID {
+            Task {
+                guard server.scope == scope else { return }
+                await model.reloadPhotoLocations(movedPhotoID, server: server)
+            }
         }
     }
 

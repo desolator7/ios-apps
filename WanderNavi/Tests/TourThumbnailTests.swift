@@ -83,6 +83,68 @@ final class TourThumbnailTests: XCTestCase {
         XCTAssertNil(removed)
     }
 
+    func testChangingPhotoToMapNeverResurrectsPreviousImageWhilePending() async throws {
+        let photo = try tour(photo: 42), map = try tour()
+        let old = try XCTUnwrap(TourCover(photo)), current = try XCTUnwrap(TourCover(map))
+        let initial = cache()
+        await initial.pin([photo])
+        _ = try await initial.image(old, offline: false) { Data([1, 42]) }
+
+        // Even if the app stops between manifest and image writes, a new pin
+        // must never grant the previous photo as an offline fallback.
+        let reopened = cache()
+        await reopened.pin([map])
+        let stale = try await reopened.image(current, offline: true) { XCTFail("Offline fetch"); return Data() }
+        XCTAssertNil(stale)
+        await reopened.prepareUpdate(map)
+        do {
+            _ = try await reopened.image(current, offline: false) { throw TourThumbnailCache.Failure.pending }
+            XCTFail("Expected pending generation")
+        } catch TourThumbnailCache.Failure.pending {}
+
+        let restarted = cache()
+        await restarted.pin([map])
+        let missing = try await restarted.image(old, offline: true) { XCTFail("Offline fetch"); return Data() }
+        XCTAssertNil(missing)
+        _ = try await restarted.image(current, offline: false) { Data([1, 0]) }
+        let final = cache()
+        await final.pin([map])
+        let refreshed = try await final.image(current, offline: true) { XCTFail("Offline fetch"); return Data() }
+        XCTAssertEqual(refreshed, Data([1, 0]))
+    }
+
+    func testRemovingLastCoverCancelsOlderDownloadAndClearsPin() async throws {
+        let initial = try tour(photo: 1), next = try tour(photo: 2)
+        let empty = try JSONDecoder().decode(Tour.self, from: Data(#"{"id":7,"revision":12,"name":"Talweg","cover":null}"#.utf8))
+        let first = try XCTUnwrap(TourCover(initial)), second = try XCTUnwrap(TourCover(next))
+        let store = cache()
+        await store.pin([initial])
+        _ = try await store.image(first, offline: false) { Data([1]) }
+        await store.prepareUpdate(empty)
+        let deleted = try await store.image(first, offline: true) { XCTFail("Offline fetch"); return Data() }
+        XCTAssertNil(deleted)
+
+        let started = AsyncStream<Void>.makeStream()
+        let release = AsyncStream<Void>.makeStream()
+        let task = Task {
+            try await store.image(second, offline: false) {
+                started.continuation.finish()
+                for await _ in release.stream {}
+                return Data([1, 2])
+            }
+        }
+        for await _ in started.stream {}
+        await store.prepareUpdate(empty)
+        release.continuation.finish()
+        do {
+            _ = try await task.value
+            XCTFail("A superseded thumbnail was accepted")
+        } catch is CancellationError {}
+        let reopened = cache()
+        let missing = try await reopened.image(second, offline: true) { XCTFail("Offline fetch"); return Data() }
+        XCTAssertNil(missing)
+    }
+
     func testInvalidImagesAreNotStoredAndPendingGenerationIsThrottled() async throws {
         let cover = try XCTUnwrap(TourCover(tour()))
         let store = cache()

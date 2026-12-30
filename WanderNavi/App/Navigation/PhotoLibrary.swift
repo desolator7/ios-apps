@@ -13,11 +13,15 @@ struct PhotoInfo: Codable, Hashable, Identifiable {
     let takenAt: String?
     let position: PhotoPosition?
     let assigned: Bool?
+    let removable: Bool?
     let distance: Int?
     var url: String { "/api/assets/\(id)" }
+    var assignmentsPath: String { url + "/assignments" }
+    var hasExactPosition: Bool { position?.source == "gps" || position?.source == "manual" }
+    fileprivate var validIDs: Bool { id > 0 && photoID > 0 }
 
     private enum CodingKeys: String, CodingKey {
-        case id, own, position, assigned, distance
+        case id, own, position, assigned, removable, distance
         case photoID = "photo_id", takenAt = "taken_at"
     }
 
@@ -28,6 +32,16 @@ struct PhotoInfo: Codable, Hashable, Identifiable {
         }
         return path + "?size=\(size)"
     }
+}
+
+struct PhotoAssignments: Decodable {
+    struct Item: Decodable, Hashable {
+        let kind, name, visibility: String
+    }
+
+    let items: [Item]
+    // Hidden assignments also count, so this cannot be inferred from items.count.
+    let last: Bool
 }
 
 struct PhotoPage: Decodable {
@@ -58,7 +72,14 @@ enum PhotoTarget: Hashable {
 
     var endpoint: String { resource + "/photos" }
 
-    private var fields: [String: Int] {
+    fileprivate var validIDs: Bool {
+        switch self {
+        case let .tour(id), let .place(id): return id > 0
+        case let .waypoint(tour, id), let .visit(tour, id): return tour > 0 && id > 0
+        }
+    }
+
+    fileprivate var fields: [String: Int] {
         switch self {
         case let .waypoint(_, id): return ["waypoint_id": id]
         case let .visit(_, id): return ["visit_id": id]
@@ -67,6 +88,11 @@ enum PhotoTarget: Hashable {
     }
 
     func library(_ filter: PhotoFilter, radius: Int, source: Int?, offset: Int) throws -> String {
+        guard validIDs, (0...Int(Int32.max)).contains(offset) else { throw WanderError.invalidResponse }
+        switch (self, filter) {
+        case (.place, .route), (.tour, .nearby), (.visit, .nearby): throw WanderError.invalidResponse
+        default: break
+        }
         var params = fields
         switch self {
         case let .place(id): params["poi_id"] = id
@@ -86,8 +112,8 @@ enum PhotoTarget: Hashable {
     }
 
     func attachment(_ photos: [PhotoInfo]) throws -> Data {
-        guard (1...100).contains(photos.count),
-              photos.allSatisfy({ $0.id > 0 && $0.photoID > 0 && $0.assigned != true }),
+        guard validIDs, (1...100).contains(photos.count),
+              photos.allSatisfy({ $0.validIDs && $0.assigned != true }),
               Set(photos.map(\.id)).count == photos.count,
               Set(photos.map(\.photoID)).count == photos.count else {
             throw WanderError.message("Prüfe deine Fotoauswahl.")
@@ -100,6 +126,7 @@ enum PhotoTarget: Hashable {
 
     // Send one JPEG per request so a large selection never occupies memory as one batch.
     func upload(_ jpeg: Data) throws -> (body: Data, contentType: String) {
+        guard validIDs else { throw WanderError.invalidResponse }
         guard !jpeg.isEmpty, jpeg.count <= 20 * 1024 * 1024 else {
             throw WanderError.message("Das Foto ist leer oder größer als 20 MiB.")
         }
@@ -119,14 +146,42 @@ struct PhotoAlbum: Identifiable {
     let id: PhotoTarget
     let name: String
     let visibility: String
-    let editable: Bool
+    let parentEditable: Bool
     let paths: [String]
+    let photoInfo: [String: PhotoInfo]
+    let thumbnailPhoto: Int?
     let center: RoutePoint?
     let route: [[RoutePoint]]
 
+    // Only the signed-in user's own visits are returned, even on a read-only tour.
+    var editable: Bool {
+        guard id.validIDs else { return false }
+        if case .visit = id { return true }
+        return parentEditable
+    }
+
+    private init(id: PhotoTarget, name: String, visibility: String, parentEditable: Bool,
+                 paths: [String], photoInfo: [String: PhotoInfo], thumbnailPhoto: Int?,
+                 center: RoutePoint?, route: [[RoutePoint]]) {
+        self.id = id
+        self.name = name
+        self.visibility = visibility
+        self.parentEditable = parentEditable
+        self.paths = paths
+        self.thumbnailPhoto = thumbnailPhoto
+        self.center = center
+        self.route = route
+        // A tour's metadata dictionary also contains links from other albums.
+        self.photoInfo = paths.reduce(into: [:]) { result, path in
+            if let photo = photoInfo[path], photo.validIDs, photo.url == path { result[path] = photo }
+        }
+    }
+
     static func place(id: Int, name: String, visibility: String, editable: Bool,
-                      latitude: Double, longitude: Double, photos: [String]) -> PhotoAlbum {
-        PhotoAlbum(id: .place(id), name: name, visibility: visibility, editable: editable, paths: photos,
+                      latitude: Double, longitude: Double, photos: [String],
+                      photoInfo: [String: PhotoInfo] = [:]) -> PhotoAlbum {
+        PhotoAlbum(id: .place(id), name: name, visibility: visibility, parentEditable: editable,
+                   paths: photos, photoInfo: photoInfo, thumbnailPhoto: nil,
                    center: RoutePoint(latitude: latitude, longitude: longitude), route: [])
     }
 
@@ -135,32 +190,88 @@ struct PhotoAlbum: Identifiable {
         if route.isEmpty, let first = tour.waypoints.first {
             route = [[RoutePoint(latitude: first.latitude, longitude: first.longitude)]]
         }
-        var albums = [PhotoAlbum(id: .tour(tour.id), name: tour.name, visibility: tour.visibility,
-                                 editable: tour.editable, paths: tour.photos, center: nil, route: route)]
+        func album(_ id: PhotoTarget, _ name: String, _ paths: [String], center: RoutePoint? = nil) -> PhotoAlbum {
+            PhotoAlbum(id: id, name: name, visibility: tour.visibility, parentEditable: tour.editable,
+                       paths: paths, photoInfo: tour.photoInfo, thumbnailPhoto: tour.thumbnailPhoto,
+                       center: center, route: route)
+        }
+        var albums = [album(.tour(tour.id), tour.name, tour.photos)]
         for (index, point) in tour.waypoints.enumerated() where point.id > 0 && point.role != "shape" {
             let name = point.name.isEmpty ? "Wegpunkt \(index + 1)" : point.name
-            albums.append(PhotoAlbum(id: .waypoint(tour: tour.id, id: point.id), name: "\(name) · \(tour.name)",
-                                     visibility: tour.visibility, editable: tour.editable, paths: point.photos,
-                                     center: RoutePoint(latitude: point.latitude, longitude: point.longitude),
-                                     route: route))
+            albums.append(album(.waypoint(tour: tour.id, id: point.id), "\(name) · \(tour.name)", point.photos,
+                                center: RoutePoint(latitude: point.latitude, longitude: point.longitude)))
         }
-        // The API includes the signed-in user's own visits only, even on shared, read-only tours.
         for visit in tour.visits where visit.id > 0 {
             let date = visit.date?.split(separator: "-").reversed().joined(separator: ".")
-            albums.append(PhotoAlbum(id: .visit(tour: tour.id, id: visit.id),
-                                     name: "\(date ?? "Ohne Datum") · #\(visit.id) · \(tour.name)", visibility: tour.visibility,
-                                     editable: true, paths: visit.photos, center: nil, route: route))
+            albums.append(album(.visit(tour: tour.id, id: visit.id),
+                                "\(date ?? "Ohne Datum") · #\(visit.id) · \(tour.name)", visit.photos))
         }
         return albums
     }
 
+    private func canManage(_ photo: PhotoInfo) -> Bool {
+        editable && photoInfo[photo.url] == photo
+    }
+
+    func canUseAsCover(_ photo: PhotoInfo) -> Bool {
+        switch id {
+        case .tour, .visit: return parentEditable && canManage(photo)
+        case .waypoint, .place: return false
+        }
+    }
+
+    func canRemove(_ photo: PhotoInfo) -> Bool {
+        guard canManage(photo) else { return false }
+        // A visit photo can appear in the main gallery without a direct tour assignment.
+        if case .tour = id { return photo.removable != false }
+        return true
+    }
+
+    func canEditPosition(_ photo: PhotoInfo) -> Bool { photo.own && canManage(photo) }
+
+    func canAttach(_ photo: PhotoInfo) -> Bool { parentEditable && canManage(photo) }
+
+    func coverBody(_ photo: PhotoInfo) throws -> Data {
+        guard canUseAsCover(photo) else { throw WanderError.invalidResponse }
+        // Even when selected in a visit, the cover belongs to the tour.
+        var body: [String: Any] = ["action": "thumbnail", "photo": photo.id]
+        if thumbnailPhoto == photo.id { body["photo"] = NSNull() }
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+
+    func deletionBody(_ photo: PhotoInfo) throws -> Data {
+        guard canRemove(photo) else { throw WanderError.invalidResponse }
+        var body: [String: Any] = id.fields
+        body["action"] = "delete"
+        body["photo"] = photo.id
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+
+    func positionBody(_ photo: PhotoInfo, point: RoutePoint?) throws -> Data {
+        guard canEditPosition(photo) else { throw WanderError.invalidResponse }
+        var body: [String: Any] = id.fields
+        body["action"] = "position"
+        body["photo"] = photo.id
+        if let point {
+            guard (-90...90).contains(point.latitude), (-180...180).contains(point.longitude) else {
+                throw WanderError.message("Bitte wähle einen gültigen Aufnahmeort.")
+            }
+            body["position"] = ["lat": point.latitude, "lon": point.longitude]
+        } else {
+            guard photo.hasExactPosition else { throw WanderError.invalidResponse }
+            body["position"] = NSNull()
+        }
+        return try JSONSerialization.data(withJSONObject: body)
+    }
+
     func updated(from data: Data) throws -> [PhotoAlbum] {
+        guard id.validIDs else { throw WanderError.invalidResponse }
         switch id {
         case let .place(expected):
             let place = try JSONDecoder().decode(MapPlace.self, from: data)
             guard place.id == expected else { throw WanderError.invalidResponse }
             return [.place(id: place.id, name: place.name, visibility: place.visibility, editable: place.editable,
-                           latitude: place.lat, longitude: place.lon, photos: place.photos)]
+                           latitude: place.lat, longitude: place.lon, photos: place.photos, photoInfo: place.photoInfo)]
         case let .tour(expected), let .visit(expected, _), let .waypoint(expected, _):
             let tour = try JSONDecoder().decode(Tour.self, from: data)
             guard tour.id == expected else { throw WanderError.invalidResponse }

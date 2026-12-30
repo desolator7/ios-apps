@@ -73,7 +73,7 @@ struct OfflineTile: Hashable, Codable {
 
 struct OfflinePackage: Identifiable, Codable {
     static let maxBytes = 60 * 1024 * 1024
-    let tour: Tour
+    var tour: Tour
     let tiles: [OfflineTile]
     var id: Int { tour.id }
     var count = 0
@@ -139,6 +139,19 @@ actor OfflineDisk {
 
     func plan(_ tour: Tour) throws -> OfflinePackage {
         inventory(OfflinePackage(tour: tour, tiles: try OfflineTile.corridor(tour)))
+    }
+
+    /// Refresh the saved gallery without creating a package or changing its map corridor.
+    func updatePhotos(_ tour: Tour) throws -> Bool {
+        let file = manifest(tour.id)
+        guard tour.isDetail, FileManager.default.fileExists(atPath: file.path) else { return false }
+        var saved = try JSONDecoder().decode(OfflinePackage.self, from: Data(contentsOf: file))
+        guard saved.id == tour.id, saved.tour.revision == tour.revision else { return false }
+        if saved.tour != tour {
+            saved.tour = tour
+            try JSONEncoder().encode(saved).write(to: file, options: .atomic)
+        }
+        return true
     }
 
     private func cleanUnusedTiles() throws {

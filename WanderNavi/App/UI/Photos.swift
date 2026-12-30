@@ -114,39 +114,7 @@ struct PhotoThumbnail: View {
     }
 }
 
-struct PhotoViewer: View {
-    @Environment(\.dismiss) private var dismiss
-    let paths: [String]
-    @State private var index: Int
-
-    init(paths: [String], index: Int = 0) {
-        self.paths = paths
-        _index = State(initialValue: paths.indices.contains(index) ? index : 0)
-    }
-
-    var body: some View {
-        NavigationStack {
-            TabView(selection: $index) {
-                ForEach(paths.indices, id: \.self) { i in
-                    Group {
-                        if abs(index - i) <= 1 {
-                            PhotoThumbnail(path: paths[i], size: 1800)
-                        } else {
-                            Color.clear
-                        }
-                    }.tag(i)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .navigationTitle("\(index + 1) von \(paths.count)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Fertig") { dismiss() } }
-            .wanderScreen()
-        }
-    }
-}
-
-private extension PhotoAlbum {
+extension PhotoAlbum {
     var title: String {
         switch id {
         case .tour: return "Tour · \(name)"
@@ -156,7 +124,9 @@ private extension PhotoAlbum {
         }
     }
 
-    var access: String {
+    var access: String { Self.accessLabel(visibility) }
+
+    static func accessLabel(_ visibility: String) -> String {
         switch visibility {
         case "private": return "Privat"
         case "group": return "Für Gruppen freigegeben"
@@ -173,11 +143,13 @@ struct PhotoGallery: View {
     @State private var destination: PhotoAlbum?
     @State private var page: Page?
     @State private var error: String?
-    private let onChange: (Data) -> Void
+    private let onChange: PhotoUpdate
+    private let tour: Tour?
 
     private struct Page: Identifiable { let id: Int }
 
-    init(tour: Tour, waypointID: Int? = nil, onChange: @escaping (Data) -> Void) {
+    init(tour: Tour, waypointID: Int? = nil, onChange: @escaping PhotoUpdate) {
+        self.tour = tour
         let albums = PhotoAlbum.albums(for: tour)
         let point = waypointID.map { PhotoTarget.waypoint(tour: tour.id, id: $0) }
         _albums = State(initialValue: albums)
@@ -185,12 +157,12 @@ struct PhotoGallery: View {
         self.onChange = onChange
     }
 
-    init(placeID: Int, name: String, visibility: String, editable: Bool,
-         latitude: Double, longitude: Double, photos: [String], onChange: @escaping (Data) -> Void) {
-        _albums = State(initialValue: [.place(id: placeID, name: name, visibility: visibility,
-                                             editable: editable, latitude: latitude, longitude: longitude,
-                                             photos: photos)])
-        _selected = State(initialValue: .place(placeID))
+    init(place: MapPlace, onChange: @escaping PhotoUpdate) {
+        tour = nil
+        _albums = State(initialValue: [.place(id: place.id, name: place.name, visibility: place.visibility,
+                                             editable: place.editable, latitude: place.lat, longitude: place.lon,
+                                             photos: place.photos, photoInfo: place.photoInfo)])
+        _selected = State(initialValue: .place(place.id))
         self.onChange = onChange
     }
 
@@ -208,6 +180,16 @@ struct PhotoGallery: View {
                 }
                 Text(album.title).font(.headline)
                 Text(album.access).foregroundStyle(WanderTheme.secondaryText)
+                if case .tour = album.id, let tour, tour.cover != nil {
+                    HStack(spacing: 12) {
+                        TourThumbnail(tour: tour).frame(width: 72, height: 72)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Tourvorschau").font(.subheadline.bold())
+                            Text(album.thumbnailPhoto == nil ? "Nur Karte" : "Ausgewähltes Foto")
+                                .font(.subheadline).foregroundStyle(WanderTheme.secondaryText)
+                        }
+                    }
+                }
                 if !server.signedIn {
                     Text("Melde dich bei WanderNavi an, um Fotos hinzuzufügen.")
                 } else if album.editable {
@@ -223,11 +205,19 @@ struct PhotoGallery: View {
                 } else {
                     LazyVGrid(columns: photoColumns, spacing: 6) {
                         ForEach(album.paths.indices, id: \.self) { i in
+                            let cover = album.thumbnailPhoto != nil && album.photoInfo[album.paths[i]]?.id == album.thumbnailPhoto
                             Button { page = Page(id: i) } label: {
                                 PhotoThumbnail(path: album.paths[i])
                                     .aspectRatio(1, contentMode: .fit)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                            }.buttonStyle(.plain).accessibilityLabel("Foto \(i + 1)")
+                                    .overlay(alignment: .topLeading) {
+                                        if cover {
+                                            Image(systemName: "star.fill").font(.caption.bold())
+                                                .foregroundStyle(WanderTheme.night).padding(6)
+                                                .background(WanderTheme.gold, in: Circle()).padding(5)
+                                        }
+                                    }
+                            }.buttonStyle(.plain).accessibilityLabel(cover ? "Foto \(i + 1), Vorschaubild" : "Foto \(i + 1)")
                         }
                     }
                 }
@@ -236,24 +226,28 @@ struct PhotoGallery: View {
         .navigationTitle("Fotos")
         .navigationBarTitleDisplayMode(.inline)
         .wanderScreen()
-        .sheet(item: $page) { PhotoViewer(paths: album.paths, index: $0.id) }
+        .sheet(item: $page) { item in
+            PhotoViewer(paths: album.paths, index: item.id, album: album, scope: server.scope, onChange: update)
+        }
         .sheet(item: $destination) { target in
-            PhotoSelection(album: target, scope: server.scope, onChange: update)
+            PhotoSelection(album: target, scope: server.scope) { try update(target.id, $0, nil) }
         }
         .refreshable {
             do {
                 let data = try await server.photoRequest(album.id.resource)
-                try update(data)
+                try update(album.id, data, nil)
             } catch { self.error = error.localizedDescription }
         }
     }
 
-    private func update(_ data: Data) throws {
-        let current = try album.updated(from: data)
-        albums = current
-        if !current.contains(where: { $0.id == selected }) { selected = current[0].id }
+    private func update(_ target: PhotoTarget, _ data: Data, _ movedPhotoID: Int?) throws {
+        if target.resource == album.id.resource {
+            let current = try album.updated(from: data)
+            albums = current
+            if !current.contains(where: { $0.id == selected }) { selected = current[0].id }
+        }
+        try onChange(target, data, movedPhotoID)
         error = nil
-        onChange(data)
     }
 }
 
