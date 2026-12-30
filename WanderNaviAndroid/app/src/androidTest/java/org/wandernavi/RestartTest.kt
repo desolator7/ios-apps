@@ -5,6 +5,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import java.io.File
 
@@ -70,8 +72,12 @@ class RestartTest {
         assertTrue(after.count>before.count)
         assertTrue(String(gpx(tracker.points,after.gaps)).contains("geschätzt · Luftlinie"))
         instrumentation.runOnMainSync {tracker.pause(true)}
-        compose.waitUntil(15000) {tracker.current==null}
-        assertEquals(id,tracker.finished?.id)
+        compose.waitUntil(15000) {tracker.current==null && tracker.finished!=null}
+        compose.runOnIdle {assertEquals(id,tracker.finished?.id)}
+        val archived=runBlocking {tracker.dao.archive().first().single {it.id==id}}
+        assertNotNull(archived.end)
+        assertEquals(after.gaps,archived.gaps)
+        assertEquals(archived.count,runBlocking {tracker.dao.points(id).size})
         marker.delete()
     }
 }

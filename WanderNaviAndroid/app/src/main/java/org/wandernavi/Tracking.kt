@@ -9,6 +9,7 @@ import android.os.*
 import androidx.compose.runtime.*
 import androidx.core.app.NotificationCompat
 import androidx.room.Room
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.*
 import org.json.JSONObject
@@ -105,13 +106,16 @@ class Tracker(private val app: Application) {
             val next=if(interrupted) track.recover(points.lastOrNull())
                 else track.pause(now).copy(end=now.takeIf {stop})
             if(stop && next.count==0) dao.remove(next) else dao.update(next)
-            current=if(stop) null else next
-            fix=null
-            if(stop) {
-                routingApi=null
-                points.clear()
-                finished=next.takeIf { it.count>0 }
+            // The archive chooser and the recording bar must observe the same transition.
+            Snapshot.withMutableSnapshot {
+                fix=null
+                if(stop) {
+                    points.clear()
+                    finished=next.takeIf {it.count>0}
+                }
+                current=if(stop) null else next
             }
+            if(stop) routingApi=null
             service?.stopSelf()
         }
     }
@@ -124,8 +128,10 @@ class Tracker(private val app: Application) {
                 !sample.fresh(System.currentTimeMillis(),fix?.time ?: 0L,location.accuracy.toDouble())) return@run
             track.accept(points.lastOrNull(),sample)?.let { (next,row)->
                 dao.record(next,row)
-                current=next
-                points.add(row)
+                Snapshot.withMutableSnapshot {
+                    points.add(row)
+                    current=next
+                }
                 if(next.gaps.size>track.gaps.size) route(next,next.gaps.last())
             }
             fix=location
