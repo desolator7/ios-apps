@@ -127,6 +127,7 @@ open class AccountModel(app: Application): AndroidViewModel(app) {
         launchTask {
             try {
                 attempt = null
+                (getApplication<Application>() as WanderApp).tracker.stopSharing()
                 runCatching { withTimeout(4500) { current.post("/api/logout",json()) } }
                 val cleared = Api(current.host)
                 vault.write(cleared)

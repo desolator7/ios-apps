@@ -67,7 +67,7 @@ private suspend fun style(base: Int,dark: Boolean,offline: Pair<String,Int>?): S
 fun Camera.screen(p: Geo,d: Float)=Offset(
     ((width/2+Math.IEEEremainder(p.lon-target.lon,360.0)*world/360)*d).toFloat(),
     ((height/2+(p.y()-target.y())*world)*d).toFloat())
-data class Pin(val p: Geo,val symbol: String,val color: Color,val label: String="",val tap: ()->Unit={})
+data class Pin(val p: Geo,val symbol: String,val color: Color,val label: String="",val angle: Double?=null,val tap: ()->Unit={})
 data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val dashed: Boolean=false,val item: Item?=null)
 
 @Composable fun TileMap(base: Int, camera: Camera,move: Camera?,pins: List<Pin>,trails: List<Trail>,
@@ -185,7 +185,13 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
                 if (p.x !in -80f..size.width+80 || p.y !in -80f..size.height+80) continue
                 drawCircle(Color.White,12*density,p)
                 drawCircle(pin.color,10*density,p)
-                label(pin.symbol,p+Offset(0f,4*density),12f,Color.White)
+                if(pin.angle!=null) {
+                    val canvas=drawContext.canvas.nativeCanvas
+                    canvas.save()
+                    canvas.rotate(pin.angle.toFloat(),p.x,p.y)
+                    label("▲",p+Offset(0f,4*density),14f,Color.White)
+                    canvas.restore()
+                } else label(pin.symbol,p+Offset(0f,4*density),12f,Color.White)
                 if(pin.label.isNotEmpty()) label(pin.label.take(35),p-Offset(0f,16*density),12f,navy,true)
             }
         }
@@ -253,7 +259,20 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
         item.lines.firstOrNull()?.firstOrNull()?.let { pins.add(Pin(it,"S",green){m.select(item)}) }
         item.lines.lastOrNull()?.lastOrNull()?.let { pins.add(Pin(it,"Z",Color(0xffb42a50)){m.select(item)}) }
     }
-    m.location?.let { pins.add(Pin(it,"●",blue)) }
+    if(o.on("track")) {
+        val trace=remember(m.tracker.current?.count,m.tracker.current?.id) {
+            m.tracker.points.groupBy { it.part }.values.map {points->points.map {it.point()} }
+        }
+        for(line in trace) trails.add(Trail(line,pink,4f,true))
+    }
+    if(o.on("group")) m.positions.forEach { p->pins.add(Pin(p.geo(),"●",blue,p.str("name")) {m.page=Page.PEOPLE}) }
+    m.location?.let { location->
+        val hit=m.hit
+        val fix=m.tracker.fix
+        if(hit!=null && fix!=null && hit.deviation(fix.accuracy.toDouble()))
+            trails.add(Trail(listOf(location,hit.nearest),Color(0xff9a1429),3f,true))
+        pins.add(Pin(location,"●",blue,angle=m.direction))
+    }
     val pack=m.offline.find(active ?: selected)?.takeIf { it.ready }
     val base=when {
         pack!=null && (!m.online || o.number("base")==4) -> 4

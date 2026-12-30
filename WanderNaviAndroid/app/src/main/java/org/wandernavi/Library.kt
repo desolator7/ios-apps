@@ -73,6 +73,7 @@ import kotlin.math.*
     }
 }
 @Composable fun Home(m: WanderModel) {
+    LiveEffects(m)
     var menu by remember { mutableStateOf(false) }
     BackHandler(m.page!=Page.EXPLORE || m.panel>0f) {
         if (m.page!=Page.EXPLORE) m.page=Page.EXPLORE
@@ -82,7 +83,7 @@ import kotlin.math.*
     m.changing?.let { next ->
         AlertDialog(onDismissRequest={m.changing=null},title={Text("Aktive Route wechseln?")},
             text={Text("Die bisherige Spur bleibt erhalten. Zu „${next.name}“ wechseln?")},
-            confirmButton={TextButton({m.active=next;m.changing=null;m.frame(next);m.panel=0f}){Text("Übernehmen")}},
+            confirmButton={TextButton({m.active=next;m.along=0.0;m.changing=null;m.frame(next);m.panel=0f}){Text("Übernehmen")}},
             dismissButton={TextButton({m.changing=null}){Text("Bisherige Route behalten")}})
     }
     if(m.page!=Page.EXPLORE) {
@@ -93,6 +94,8 @@ import kotlin.math.*
             }
             when(m.page) {
                 Page.SERVER->Account(m)
+                Page.ARCHIVE->Archive(m)
+                Page.PEOPLE->Group(m)
                 Page.OFFLINE->Packages(m)
                 Page.LAYERS->LayerSettings(m)
                 Page.SEARCH->Search(m)
@@ -107,6 +110,13 @@ import kotlin.math.*
                 IconButton({menu=true}) { Icon(Icons.Default.Menu,"Menü") }
                 DropdownMenu(menu,{menu=false}) {
                     fun open(page: Page) { menu=false; m.page=page }
+                    DropdownMenuItem({Text("GPX-Aufzeichnungen")},{open(Page.ARCHIVE)})
+                    DropdownMenuItem({Text("Live-Gruppe")},{open(Page.PEOPLE)})
+                    m.active?.let { route ->
+                        DropdownMenuItem({Text("Aktive Route anzeigen")},{menu=false;m.select(route)})
+                        DropdownMenuItem({Text("Live-Route bearbeiten")},{menu=false;m.plan(route)})
+                        if(m.tracker.current==null) DropdownMenuItem({Text("Route schließen")},{menu=false;m.active=null})
+                    }
                     DropdownMenuItem({Text("Offline-Karten")},{open(Page.OFFLINE)})
                     DropdownMenuItem({Text("Server und Anmeldung")},{open(Page.SERVER)})
                     DropdownMenuItem({Text("Aktualisieren")},{menu=false;m.refresh()},enabled=m.api!=null)
@@ -136,6 +146,7 @@ import kotlin.math.*
                 }
             }
         }
+        RecordingBar(m)
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
             @Composable fun RowScope.tab(title: String,icon: ImageVector,chosen: Boolean,action: ()->Unit) {
@@ -149,6 +160,7 @@ import kotlin.math.*
             tab("Touren",Icons.Default.Terrain,!m.placesTab && m.panel>0f) {m.browse(false)}
             tab("Orte",Icons.Default.Place,m.placesTab && m.panel>0f) {m.browse(true)}
             tab("Planer",Icons.Default.Edit,false) {m.plan()}
+            if(m.tracker.current==null) TrackingAction(m,m.active ?: m.selected?.takeIf {it.detail},true)
         }
     }
 }
@@ -254,7 +266,11 @@ import kotlin.math.*
             Text(listOf(item.raw.str("category"),item.location).filter { it.isNotEmpty() }.joinToString(" · "))
             if (item.collected!=null && m.api?.uid!=null) Action(if (item.collected) "Stempel entfernen" else "Stempel sammeln",Icons.Default.Verified) {m.stamp(item)}
         }
-        if(item.detail && item.navigable) OfflineControl(m,item)
+        if(item.detail) {
+            if(m.tracker.current==null) TrackingAction(m,item)
+            else if(item.navigable && item!==m.active) OutlinedButton({m.changing=item}) {Text("Als aktive Route übernehmen")}
+            if(item.navigable) OfflineControl(m,item)
+        }
         if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(item)}) {
             Text(if(!item.tour) "Im Planer öffnen" else if(item.editable) "Bearbeiten" else "Kopie planen")
         }

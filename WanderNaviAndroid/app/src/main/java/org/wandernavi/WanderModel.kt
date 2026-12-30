@@ -35,6 +35,11 @@ data class Camera(val target: Geo=Geo(51.2,10.4),val zoom: Double=5.0,val width:
 }
 
 class WanderModel(val app: Application): AccountModel(app) {
+    val tracker=(app as WanderApp).tracker
+    var groupIssue by mutableStateOf("")
+    var direction by mutableStateOf<Double?>(null)
+    var hit by mutableStateOf<Course.Hit?>(null)
+    var along by mutableDoubleStateOf(0.0)
     val offline=Offline(this)
     var page by mutableStateOf(Page.EXPLORE)
     var request=JSONObject()
