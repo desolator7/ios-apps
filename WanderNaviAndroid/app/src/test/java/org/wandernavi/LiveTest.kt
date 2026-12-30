@@ -109,3 +109,54 @@ class TrackTest {
         assertTrue(runCatching {ended.assign("a#7",fixture(),5)}.isFailure)
     }
 }
+
+class RecoveryTest {
+    private val t=Track(start=100)
+    private val a=Fix(t.id,1000,51.0,10.0,100.0)
+    private val b=a.copy(time=240000,lat=51.001,alt=106.0)
+    private val first=t.accept(null,a)!!.first
+    private val resumed=first.recover(a).resume(200000)
+    private val next=resumed.accept(a,b)!!
+    private val gap=next.first.gaps.single()
+    private val fixture=JSONObject(Gap::class.java.getResourceAsStream("/recovery.json")!!.bufferedReader().use {it.readText()})
+    @Test fun trueInterruptionUsesFirstNewFix() {
+        assertNull(resumed.accept(a,a.copy(time=199000)))
+        assertEquals(1,gap.index)
+        assertTrue(next.first.usable)
+        assertFalse(next.first.interrupted)
+        assertEquals(0.0,next.first.distance,0.0)
+        assertEquals(0.0,next.first.ascent,0.0)
+        assertEquals(40900L,next.first.time(b.time))
+        assertEquals(111.195,next.first.totalDistance(),0.01)
+        assertEquals(1,next.first.accept(next.second,b.copy(time=241000,lat=51.002))!!.first.gaps.size)
+    }
+    @Test fun manualPauseAndGpsLossStaySeparate() {
+        assertTrue(first.pause(1200).recover(a).resume(2000).accept(a,b)!!.first.gaps.isEmpty())
+        assertTrue(first.accept(a,b)!!.first.gaps.isEmpty())
+        assertTrue(first.pause(1200).resume(2000).recover(a).resume(2100).accept(a,b)!!.first.gaps.isEmpty())
+    }
+    @Test fun anotherInterruptionBeforeAFixKeepsTheOriginalPoint() {
+        assertEquals(gap,resumed.recover(a).resume(211000).accept(a,b)!!.first.gaps.single())
+        assertTrue(resumed.accept(a,b.copy(lat=a.lat))!!.first.gaps.isEmpty())
+    }
+    @Test fun routedConnectionRoundTripUsesMeasuredEndpoints() {
+        val mapped=gap.resolve(fixture)
+        assertEquals("bike",gap.request("bike").getString("activity"))
+        assertEquals(2,gap.request("").getJSONArray("waypoints").length())
+        assertTrue(mapped.metres>gap.metres)
+        assertEquals(3,mapped.line.size)
+        val codec=GapStorage()
+        assertEquals(listOf(mapped),codec.decode(codec.encode(listOf(mapped))))
+        val data=String(gpx(listOf(a,next.second),listOf(mapped)))
+        assertTrue("geschätzt · Valhalla" in data)
+        assertEquals(2,"<time>".toRegex().findAll(data).count())
+        assertEquals(3,"<trkseg>".toRegex().findAll(data).count())
+    }
+    @Test fun failedOrMismatchedRouteLeavesTheStraightEstimateIntact() {
+        assertEquals(gap,gap.resolve(JSONObject()))
+        assertEquals(gap,gap.resolve(fixture.put("segments",fixture.getJSONArray("segments").apply {
+            getJSONObject(0).getJSONArray("points").getJSONArray(0).put(0,0.0)
+        })))
+        assertTrue("geschätzt · Luftlinie" in String(gpx(listOf(a,next.second),listOf(gap))))
+    }
+}

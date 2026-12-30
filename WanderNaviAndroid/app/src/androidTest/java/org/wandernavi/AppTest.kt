@@ -37,7 +37,14 @@ class AppTest {
         val next=database()
         assertEquals(1,next.tracks().current()?.count)
         assertEquals(f,next.tracks().points(t.id).single())
+        val restored=next.tracks().current()!!.recover(f)
+        val (track,fix)=restored.resume(1000).accept(f,f.copy(time=2000,lat=51.001))!!
+        next.tracks().record(track,fix)
         next.close()
+        val reopened=database()
+        assertEquals("Luftlinie",reopened.tracks().current()!!.gaps.single().source)
+        assertEquals(2,reopened.tracks().points(t.id).size)
+        reopened.close()
         ctx.deleteDatabase(name)
         Unit
     }

@@ -264,6 +264,7 @@ data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val das
             m.tracker.points.groupBy { it.part }.values.map {points->points.map {it.point()} }
         }
         for(line in trace) trails.add(Trail(line,pink,4f,true))
+        for(gap in m.tracker.current?.gaps.orEmpty()) trails.add(Trail(gap.line,Color(0xFFD86615),4f,true))
     }
     if(o.on("group")) m.positions.forEach { p->pins.add(Pin(p.geo(),"●",blue,p.str("name")) {m.page=Page.PEOPLE}) }
     m.location?.let { location->

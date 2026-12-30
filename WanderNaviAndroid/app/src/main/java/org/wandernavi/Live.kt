@@ -32,7 +32,7 @@ import java.time.format.DateTimeFormatter
             m.problem="Zum Aufzeichnen brauchst du den genauen Standort."
         } else {
             if(tracker.current==null) { m.active=tour?.takeIf { it.navigable };m.along=0.0 }
-            tracker.begin(tour,m.scope)
+            tracker.begin(tour,m.scope,m.api?.takeIf { m.online })
             m.following=true;m.panel=0f
         }
     }
@@ -43,7 +43,7 @@ import java.time.format.DateTimeFormatter
         tour?.navigable==true -> "Live navigieren"
         else -> "GPX-Aufzeichnung starten"
     }
-    if(compact) IconButton({begin()},enabled=tracker.ready) {
+    if(compact) IconButton({begin()},enabled=tracker.ready && !tracker.closing) {
         Icon(if(tracker.current==null) Icons.Default.RadioButtonChecked else Icons.Default.PlayArrow,label,tint=pink)
     } else Action(label,Icons.Default.Navigation) {begin()}
 }
@@ -151,6 +151,13 @@ import java.time.format.DateTimeFormatter
                     next?.let { "${it.second} in ${distance(it.first-m.along)}" },if(seconds>0) "Ankunft $arrival" else null)
                     .joinToString(" · "),style=MaterialTheme.typography.bodyMedium,maxLines=2)
             }
+            val estimate=when {
+                tracker.routing -> "Valhalla berechnet die Lücke …"
+                current.interrupted && current.running==null -> "Mit „Weiter“ wird die Lücke geschätzt."
+                current.interrupted -> "Warte auf den ersten neuen Standort …"
+                else -> current.gapLabel()
+            }
+            if(estimate!=null) Text(estimate,style=MaterialTheme.typography.bodySmall)
             val gap=m.hit
             if(gap!=null && fix!=null && gap.deviation(fix.accuracy.toDouble())) {
                 Text((if(gap.off(fix.accuracy.toDouble())) "Abseits der Route · " else "")+distance(gap.offset)+" Luftlinie zur Route",
@@ -159,7 +166,7 @@ import java.time.format.DateTimeFormatter
                         m.move=m.camera.fit(listOf(Geo(fix.latitude,fix.longitude),gap.nearest),19.0)
                     }.padding(vertical=5.dp),color=MaterialTheme.colorScheme.error)
             }
-            Text("${duration(current.time(now)/1000.0)} · ${distance(current.distance)} · ↗ ${current.ascent.toInt()} m · "+
+            Text("${duration(current.time(now)/1000.0)} · ${distance(current.totalDistance())} · ↗ ${current.ascent.toInt()} m · "+
                 when { current.running==null->"Pausiert";fix==null || now-fix.time>30000->"Warte auf GPS";else->"GPS ±${fix.accuracy.toInt()} m" },
                 style=MaterialTheme.typography.bodySmall)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
@@ -168,7 +175,7 @@ import java.time.format.DateTimeFormatter
                 if(active!=null) IconButton({m.plan(active)}) {Icon(Icons.Default.Edit,"Live-Route bearbeiten")}
                 if(current.running==null) TrackingAction(m,active,true)
                 else IconButton({tracker.pause()}) {Icon(Icons.Default.Pause,"Pause")}
-                IconButton({stop=true}) {Icon(Icons.Default.Stop,"Aufzeichnung beenden",tint=pink)}
+                IconButton({stop=true},enabled=!tracker.closing) {Icon(Icons.Default.Stop,"Aufzeichnung beenden",tint=pink)}
             }
         }
     }

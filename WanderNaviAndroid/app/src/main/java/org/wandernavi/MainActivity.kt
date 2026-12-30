@@ -100,7 +100,7 @@ open class AccountModel(app: Application): AndroidViewModel(app) {
             try {
                 val host = origin(address)
                 require(api?.uid == null || host == api?.host)
-                val next = Api(host,previous?.ticket()?.toString().orEmpty())
+                val next = Api(host,previous?.takeIf { it.host==host }?.ticket()?.toString().orEmpty())
                 next.session()
                 if (path != null && credentials != null) {
                     next.post(path,credentials)

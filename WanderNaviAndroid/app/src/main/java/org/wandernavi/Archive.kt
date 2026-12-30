@@ -30,7 +30,8 @@ import java.io.File
     fun close() {tracker.finished=null}
     AlertDialog(onDismissRequest={ close() },title={Text("GPX-Aufzeichnung · ${t.day}")},text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("${distance(t.distance)} · ${duration(t.elapsed/1000.0)}")
+            Text("${distance(t.totalDistance())} · ${duration(t.elapsed/1000.0)}")
+            t.gapLabel()?.let {Text(it)}
             when {
                 discard->Text("Diese Aufnahme dauerhaft vom Gerät löschen?")
                 !t.usable->Text("Die Spur enthält noch keinen Abschnitt mit mindestens zwei Punkten.")
@@ -86,7 +87,7 @@ import java.io.File
     val save=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri->
         val item=export
         if(uri!=null && item!=null) m.launchTask {
-            withContext(Dispatchers.IO) {ctx.contentResolver.openOutputStream(uri)!!.use { it.write(gpx(tracker.dao.points(item.id))) }}
+            withContext(Dispatchers.IO) {ctx.contentResolver.openOutputStream(uri)!!.use { it.write(gpx(tracker.dao.points(item.id),item.gaps)) }}
         }
         export=null
     }
@@ -96,7 +97,8 @@ import java.io.File
         items(records,key={it.id}) { t->
             val same=m.scope==t.owner
             val unlocked=t.id!=tracker.uploading
-            Text("${t.day} · ${distance(t.distance)} · ${duration(t.elapsed/1000.0)}",style=MaterialTheme.typography.titleMedium)
+            Text("${t.day} · ${distance(t.totalDistance())} · ${duration(t.elapsed/1000.0)}",style=MaterialTheme.typography.titleMedium)
+            t.gapLabel()?.let {Text(it)}
             Text(when {
                 !unlocked -> "Übertragung läuft"
                 t.state.isBlank() -> "Unzugeordnet"
@@ -119,7 +121,7 @@ import java.io.File
                         val file=withContext(Dispatchers.IO) {
                             val dir=File(ctx.cacheDir,"exports").apply {mkdirs()}
                             dir.listFiles()?.filter { System.currentTimeMillis()-it.lastModified()>86400000 }?.forEach {it.delete()}
-                            File(dir,t.id+".gpx").apply {atomic(gpx(tracker.dao.points(t.id)))}
+                            File(dir,t.id+".gpx").apply {atomic(gpx(tracker.dao.points(t.id),t.gaps))}
                         }
                         val uri=FileProvider.getUriForFile(ctx,ctx.packageName+".tracks",file)
                         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/gpx+xml")

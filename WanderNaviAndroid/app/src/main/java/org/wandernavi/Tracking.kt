@@ -29,6 +29,12 @@ class Tracker(private val app: Application) {
     val points=mutableStateListOf<Fix>()
     var warning by mutableStateOf("")
     var uploading by mutableStateOf<String?>(null)
+    private var routingApi: Api?=null
+    private var routingJob: Job?=null
+    var routing by mutableStateOf(false)
+        private set
+    var closing by mutableStateOf(false)
+        private set
     private var service: TrackingService?=null
     private var sharing: Api?=null
     private var handle: String?=null
@@ -44,7 +50,7 @@ class Tracker(private val app: Application) {
             if(t!=null) {
                 val list=dao.points(t.id)
                 points.addAll(list)
-                val restored=t.pause(list.lastOrNull()?.time ?: t.start)
+                val restored=t.recover(list.lastOrNull())
                 dao.update(restored)
                 current=restored
             }
@@ -59,17 +65,18 @@ class Tracker(private val app: Application) {
             current=current?.pause(System.currentTimeMillis())
         }
     }
-    fun begin(item: Item?,scope: String) {
-        if(!ready || current?.running!=null) return
+    fun begin(item: Item?,scope: String,server: Api?) {
+        if(!ready || closing || current?.running!=null) return
         val initial=item?.takeIf { !scope.endsWith("#guest") }
         val snapshot=initial?.let { t-> json("id" to t.id,"name" to t.name,"revision" to t.revision,
-            "segments" to org.json.JSONArray(),"visits" to t.raw.optJSONArray("visits")) }
+            "activity" to t.raw.str("activity"),"segments" to org.json.JSONArray(),"visits" to t.raw.optJSONArray("visits")) }
         run {
             val old=current
             if(old?.running!=null) return@run
             val track=old?.resume(System.currentTimeMillis()) ?: Track(originScope=scope,original=snapshot?.toString())
             if(old==null) dao.insert(track) else dao.update(track)
             current=track
+            routingApi=server?.takeIf {it.uid!=null && it.scope==track.originScope}
             app.startForegroundService(Intent(app,TrackingService::class.java))
         }
     }
@@ -77,19 +84,31 @@ class Tracker(private val app: Application) {
     fun disconnected(s: TrackingService) {
         if(s===service) {
             service=null
-            if(current?.running!=null) pause()
+            if(current?.running!=null) pause(interrupted=true)
         }
     }
-    fun pause(stop: Boolean=false) {
+    fun pause(stop: Boolean=false,interrupted: Boolean=false) {
+        if(stop && routing && !closing) {
+            closing=true
+            pause()
+            worker.launch {
+                routingJob?.join()
+                closing=false
+                pause(true)
+            }
+            return
+        }
         stopSharing()
         run {
             val track=current ?: return@run
             val now=System.currentTimeMillis()
-            val next=track.pause(now).copy(end=now.takeIf {stop})
+            val next=if(interrupted) track.recover(points.lastOrNull())
+                else track.pause(now).copy(end=now.takeIf {stop})
             if(stop && next.count==0) dao.remove(next) else dao.update(next)
             current=if(stop) null else next
             fix=null
             if(stop) {
+                routingApi=null
                 points.clear()
                 finished=next.takeIf { it.count>0 }
             }
@@ -107,12 +126,35 @@ class Tracker(private val app: Application) {
                 dao.record(next,row)
                 current=next
                 points.add(row)
+                if(next.gaps.size>track.gaps.size) route(next,next.gaps.last())
             }
             fix=location
             send(location)
         }
     }
+    private fun route(track: Track,gap: Gap) {
+        val server=routingApi?.takeIf {it.scope==track.originScope} ?: return
+        routing=true
+        routingJob=worker.launch {
+            try {
+                val activity=track.original?.let { JSONObject(it).str("activity") }.orEmpty()
+                val response=server.post("/api/route",gap.request(activity))
+                val resolved=withContext(Dispatchers.Default) {gap.resolve(response)}
+                if(!resolved.routed) return@launch
+                serialize.withLock {
+                    val latest=current?.takeIf {it.id==track.id && it.gaps.lastOrNull()==gap} ?: return@withLock
+                    val next=latest.copy(gaps=latest.gaps.dropLast(1)+resolved)
+                    dao.update(next)
+                    current=next
+                }
+            } catch(e: CancellationException) {throw e}
+            catch(_: Exception) {
+                // The straight connection was committed atomically with the first new fix.
+            } finally {routing=false}
+        }
+    }
     fun verifyAudience(api: Api?) {
+        if(api?.scope!=routingApi?.scope) routingApi=null
         val group=audience ?: return
         if(api?.scope!=sharing?.scope || api?.session?.rows("groups")?.none { it.optInt("id")==group.optInt("id") }!=false) stopSharing()
     }
