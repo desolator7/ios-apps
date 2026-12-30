@@ -74,6 +74,7 @@ import kotlin.math.*
 }
 @Composable fun Home(m: WanderModel) {
     LiveEffects(m)
+    if(m.preview.isNotEmpty()) {Preview(m);return}
     var menu by remember { mutableStateOf(false) }
     BackHandler(m.page!=Page.EXPLORE || m.panel>0f) {
         if (m.page!=Page.EXPLORE) m.page=Page.EXPLORE
@@ -95,6 +96,7 @@ import kotlin.math.*
             when(m.page) {
                 Page.SERVER->Account(m)
                 Page.ARCHIVE->Archive(m)
+                Page.PHOTOS->Gallery(m)
                 Page.PEOPLE->Group(m)
                 Page.OFFLINE->Packages(m)
                 Page.LAYERS->LayerSettings(m)
@@ -274,6 +276,7 @@ import kotlin.math.*
         if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(item)}) {
             Text(if(!item.tour) "Im Planer öffnen" else if(item.editable) "Bearbeiten" else "Kopie planen")
         }
+        if(m.online && item.kind!=Kind.PIN) OutlinedButton({m.page=Page.PHOTOS}) {Icon(Icons.Default.Photo,null);Text("Fotos")}
         if(item.raw.str("description").isNotBlank()) Text(item.raw.str("description"))
         if(item.tour) {
             Text(listOfNotNull(sports[item.raw.str("activity")],visibility[item.raw.str("visibility")],item.location,
