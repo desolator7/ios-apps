@@ -1,5 +1,57 @@
 import Foundation
 
+/// A small snapshot, independent of the tour currently open on the map.
+struct RecordingTour: Codable, Hashable {
+    struct Visit: Identifiable, Codable, Hashable {
+        let id: Int
+        let date: String?
+    }
+
+    let scope: String
+    let id: Int
+    let revision: Int
+    let name: String
+    let visits: [Visit]
+
+    init?(_ tour: Tour, scope: String?) {
+        guard let scope, !scope.hasSuffix("#guest"), tour.id > 0, tour.revision > 0 else { return nil }
+        self.scope = scope
+        id = tour.id
+        revision = tour.revision
+        name = tour.name
+        visits = tour.visits.filter { $0.track == nil }.map { Visit(id: $0.id, date: $0.date) }
+    }
+}
+
+/// Created only after explicit confirmation. Retries reuse this exact destination.
+struct RecordingUpload: Codable, Hashable {
+    enum Status: Codable, Hashable {
+        case pending, uploaded, review(String)
+    }
+
+    let target: RecordingTour
+    let visitID: Int?
+    let day: String
+    var status: Status = .pending
+
+    init(target: RecordingTour, visitID: Int?, day: String) throws {
+        if let visitID, !target.visits.contains(where: { $0.id == visitID }) {
+            throw WanderError.message("Diese Begehung ist nicht verfügbar oder hat bereits eine Aufzeichnung.")
+        }
+        self.target = target
+        self.visitID = visitID
+        self.day = day
+    }
+
+    static func localDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+}
+
 struct TrackPoint: Hashable, Codable {
     let latitude: Double
     let longitude: Double
@@ -18,6 +70,9 @@ struct TrackPoint: Hashable, Codable {
 struct Recording: Identifiable, Hashable, Codable {
     let id: UUID
     let startedAt: Date
+    var startedTour: RecordingTour?
+    var startedDay: String?
+    var upload: RecordingUpload?
     private(set) var endedAt: Date?
     private(set) var points: [TrackPoint] = []
     private(set) var pointCount = 0
@@ -40,6 +95,18 @@ struct Recording: Identifiable, Hashable, Codable {
         return zip(segmentStarts, segmentStarts.dropFirst() + [points.count]).map {
             Array(points[$0..<$1])
         }
+    }
+
+    var canUpload: Bool {
+        zip(segmentStarts, segmentStarts.dropFirst() + [pointCount]).contains { pair in pair.1 - pair.0 >= 2 }
+    }
+
+    var day: String { startedDay ?? RecordingUpload.localDay(startedAt) }
+
+    func pendingUpload(for scope: String?) -> RecordingUpload? {
+        guard endedAt != nil, let upload, upload.status == .pending,
+              upload.target.scope == scope else { return nil }
+        return upload
     }
 
     func duration(at date: Date) -> TimeInterval {

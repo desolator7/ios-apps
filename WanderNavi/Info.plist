@@ -18,6 +18,9 @@
         </dict>
     </array>
     <key>LSRequiresIPhoneOS</key><true/>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>WanderNavi sucht in freigegebenen Fotos nach Aufnahmen in der Nähe oder entlang deiner Tour. Erst wenn du bestätigst, lädt die App ausgewählte Fotos hoch.</string>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>WanderNavi zeichnet deine Tour auch bei gesperrtem iPhone auf. Nur wenn du „Live teilen“ aktivierst, sieht deine Gruppe den aktuellen Standort.</string>
     <key>UIBackgroundModes</key><array><string>location</string></array>

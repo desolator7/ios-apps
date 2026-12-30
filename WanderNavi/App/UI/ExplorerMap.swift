@@ -1,0 +1,386 @@
+import MapKit
+import MapLibre
+import SwiftUI
+
+enum MapPick {
+    case tour(Int), place(Int), location(MapLocation), photos([String]), waypoint(Int)
+}
+
+struct ExplorerMap: UIViewRepresentable {
+    let base: MapBase
+    let tiles: MKTileOverlay?
+    let window: MapWindow
+    let move: Int
+    let content: MapContentState
+    let changed: (MapWindow, Bool) -> Void
+    let picked: (MapPick) -> Void
+    let failed: () -> Void
+    @Environment(\.colorScheme) var appearance
+
+    func makeUIView(context: Context) -> MapSurface { MapSurface() }
+    func updateUIView(_ view: MapSurface, context: Context) { view.apply(self) }
+}
+
+/// Both engines show north-up Mercator maps. Only the active engine owns a map view.
+final class MapSurface: UIView, MKMapViewDelegate, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+    private var apple: MKMapView?
+    private var free: MLNMapView?
+    private let ink = MapInk()
+    private var state: ExplorerMap?
+    private var applied = -1
+    private var lastSize: CGSize = .zero
+    private var gesture = false
+    private var pending: DispatchWorkItem?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(WanderTheme.background)
+        ink.isOpaque = false
+        ink.isUserInteractionEnabled = false
+        ink.backgroundColor = .clear
+        ink.contentMode = .redraw
+        addSubview(ink)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(selectItem(_:)))
+        tap.cancelsTouchesInView = false
+        tap.delegate = self
+        addGestureRecognizer(tap)
+        let pin = UILongPressGestureRecognizer(target: self, action: #selector(dropPin(_:)))
+        pin.delegate = self
+        pin.cancelsTouchesInView = false
+        addGestureRecognizer(pin)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+        pan.cancelsTouchesInView = false
+        pan.delegate = self
+        addGestureRecognizer(pan)
+    }
+    required init?(coder: NSCoder) { nil }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        if pan.state == .began { gesture = true; report() }
+    }
+
+    @objc private func dropPin(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .began, let state else { return }
+        let p = recognizer.location(in: ink)
+        let view = ink.windowState
+        let lat = MapWindow.latitude(MapWindow.y(view.latitude) + (p.y - bounds.midY) / view.world)
+        let lon = (view.longitude + (p.x - bounds.midX) * 360 / view.world).remainder(dividingBy: 360)
+        state.picked(.location(MapLocation(name: "Markierter Punkt", lat: lat, lon: lon)))
+    }
+
+    @objc private func selectItem(_ recognizer: UITapGestureRecognizer) {
+        guard let state else { return }
+        let p = recognizer.location(in: ink)
+        if let item = ink.hit(p) { state.picked(item) }
+    }
+
+    func apply(_ value: ExplorerMap) {
+        let old = state
+        state = value
+        ink.data = value.content
+        if value.base == .open {
+            if let apple {
+                apple.delegate = nil
+                apple.removeFromSuperview()
+                self.apple = nil
+            }
+            let url = URL(string: "https://tiles.openfreemap.org/styles/" + (value.appearance == .dark ? "dark" : "liberty"))!
+            if free == nil {
+                let map = MLNMapView(frame: bounds, styleURL: url)
+                free = map
+                map.automaticallyAdjustsContentInset = false
+                map.isRotateEnabled = false
+                map.isPitchEnabled = false
+                map.delegate = self
+                insertSubview(map, belowSubview: ink)
+                applied = -1
+            } else if old?.appearance != value.appearance { free?.styleURL = url }
+        } else {
+            if let free {
+                free.delegate = nil
+                free.removeFromSuperview()
+                self.free = nil
+            }
+            if apple == nil {
+                let map = MKMapView(frame: bounds)
+                apple = map
+                map.isPitchEnabled = false
+                map.isRotateEnabled = false
+                map.showsScale = true
+                map.delegate = self
+                insertSubview(map, belowSubview: ink)
+                applied = -1
+            }
+            if let apple, old?.base != value.base || applied < 0 {
+                switch value.base {
+                case .satellite: apple.preferredConfiguration = MKImageryMapConfiguration(elevationStyle: .flat)
+                case .hybrid:
+                    let configuration = MKHybridMapConfiguration(elevationStyle: .flat)
+                    configuration.pointOfInterestFilter = .excludingAll
+                    apple.preferredConfiguration = configuration
+                default:
+                    let configuration = MKStandardMapConfiguration(elevationStyle: .flat)
+                    configuration.pointOfInterestFilter = .excludingAll
+                    apple.preferredConfiguration = configuration
+                }
+            }
+            if let apple, old?.tiles !== value.tiles || old?.base != value.base {
+                apple.removeOverlays(apple.overlays)
+                if value.base == .topo, let tiles = value.tiles { apple.addOverlay(tiles, level: .aboveLabels) }
+            }
+        }
+        if applied != value.move { setNeedsLayout() }
+        ink.setNeedsDisplay()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let state, bounds.width > 0, bounds.height > 0 else { return }
+        let window = lastSize != .zero && applied == state.move ? ink.windowState : state.window
+        guard lastSize != bounds.size || applied != state.move else { return }
+        lastSize = bounds.size
+        applied = state.move
+        free?.frame = bounds
+        apple?.frame = bounds
+        ink.frame = bounds
+        if let apple {
+            let center = MKMapPoint(CLLocationCoordinate2D(latitude: window.latitude, longitude: window.longitude))
+            let scale = MKMapRect.world.size.width / window.world
+            let w = bounds.width * scale, h = bounds.height * scale
+            apple.setVisibleMapRect(MKMapRect(x: center.x - w/2, y: center.y - h/2, width: w, height: h), animated: false)
+        } else if let free {
+            free.setCenter(CLLocationCoordinate2D(latitude: window.latitude, longitude: window.longitude),
+                           zoomLevel: window.zoom, animated: false)
+        }
+        redraw()
+        report()
+    }
+
+    private func redraw() {
+        guard bounds.width > 0, applied >= 0 else { return }
+        var view = MapWindow()
+        view.width = bounds.width
+        view.height = bounds.height
+        if let apple {
+            let rect = apple.visibleMapRect
+            guard rect.width > 0 else { return }
+            let center = MKMapPoint(x: rect.midX, y: rect.midY).coordinate
+            view.longitude = center.longitude
+            view.latitude = center.latitude
+            view.zoom = log2(bounds.width * MKMapRect.world.size.width / (rect.width * 512))
+        } else if let free {
+            view.latitude = free.centerCoordinate.latitude
+            view.longitude = free.centerCoordinate.longitude
+            view.zoom = free.zoomLevel
+        } else { return }
+        guard view.zoom.isFinite, view.latitude.isFinite, view.longitude.isFinite else { return }
+        ink.windowState = view
+        ink.setNeedsDisplay()
+    }
+
+    // Coalesce delegate callbacks, especially while dragging the results drawer.
+    private func report() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.window != nil, self.applied == self.state?.move else { return }
+            self.redraw()
+            self.state?.changed(self.ink.windowState, self.gesture)
+            self.gesture = false
+        }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.075, execute: work)
+    }
+
+    func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { redraw() }
+    func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) { redraw(); report() }
+    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+        if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
+        return MKOverlayRenderer(overlay: overlay)
+    }
+    func mapViewRegionIsChanging(_ mapView: MLNMapView) { redraw() }
+    func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { redraw(); report() }
+    func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.free === mapView else { return }
+            self.state?.failed()
+        }
+    }
+}
+
+struct MapContentState {
+    var settings: ExplorerSettings
+    var tours: [Tour]
+    var places: [MapPlace]
+    var nearby: [MapLocation]
+    var photos: [PhotoInfo]
+    var people: [GroupPosition]
+    var active: Tour?
+    var recording: Recording?
+    var position: CLLocationCoordinate2D?
+    var pin: MapLocation?
+}
+
+/// Draw overlays in screen space to keep widths, hit areas, and ordering identical between engines.
+private final class MapInk: UIView {
+    var data: MapContentState?
+    var windowState = MapWindow()
+    private var targets: [(CGPoint, MapPick)] = []
+    private var paths: [(CGPath, Int)] = []
+    private var icons = [String: UIImage]()
+    private var origin = CGPoint.zero
+    private var scale = 1.0
+
+    private func project(_ lat: Double, _ lon: Double) -> CGPoint {
+        CGPoint(x: origin.x + (lon - windowState.longitude).remainder(dividingBy: 360) / 360 * scale,
+                y: origin.y + MapWindow.y(lat) * scale)
+    }
+
+    func hit(_ p: CGPoint) -> MapPick? {
+        for (center, target) in targets.reversed() where hypot(center.x - p.x, center.y - p.y) <= 21 { return target }
+        for (line, id) in paths.reversed() {
+            if line.copy(strokingWithWidth: 22, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(p) { return .tour(id) }
+        }
+        return nil
+    }
+
+    private func badge(_ center: CGPoint, _ symbol: String, _ color: UIColor, label: String? = nil,
+                       item: MapPick? = nil, size: CGFloat = 26, done: Bool = false) {
+        guard bounds.insetBy(dx: -20, dy: -20).contains(center) else { return }
+        let r = size / 2
+        let circle = UIBezierPath(ovalIn: CGRect(x: center.x-r, y: center.y-r, width: size, height: size))
+        color.setFill()
+        circle.fill()
+        UIColor.white.setStroke()
+        circle.lineWidth = 1.6
+        circle.stroke()
+        if icons[symbol] == nil {
+            icons[symbol] = UIImage(systemName: symbol)?.withTintColor(.white, renderingMode: .alwaysOriginal)
+        }
+        if let icon = icons[symbol] {
+            let factor = r * 1.14 / max(icon.size.width, icon.size.height)
+            let w = icon.size.width * factor, h = icon.size.height * factor
+            icon.draw(in: CGRect(x: center.x-w/2, y: center.y-h/2, width: w, height: h))
+        }
+        if let item { targets.append((center,item)) }
+        if done { badge(CGPoint(x: center.x+r*0.8, y: center.y-r*0.8), "checkmark", .systemGreen, size: 15) }
+        if let label, !label.isEmpty { caption(label, at: CGPoint(x: center.x, y: center.y+r+2)) }
+    }
+
+    private func caption(_ title: String, at point: CGPoint) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UIColor(WanderTheme.paper)
+        ]
+        let text = String(title.prefix(28)) as NSString
+        let size = text.size(withAttributes: attributes)
+        let rect = CGRect(x: point.x - size.width/2, y: point.y, width: size.width, height: size.height)
+        UIColor(WanderTheme.night).withAlphaComponent(0.88).setFill()
+        UIBezierPath(roundedRect: rect.insetBy(dx: -4, dy: -2), cornerRadius: 4).fill()
+        text.draw(in: rect, withAttributes: attributes)
+    }
+
+    private func stroke(_ path: UIBezierPath, _ color: UIColor, width: CGFloat, dashed: Bool = false) {
+        color.setStroke()
+        path.lineWidth = width
+        path.lineJoinStyle = .round
+        path.lineCapStyle = .round
+        if dashed { path.setLineDash([9, 10], count: 2, phase: 0) }
+        path.stroke()
+    }
+
+    override func draw(_ rect: CGRect) {
+        targets.removeAll(keepingCapacity: true)
+        paths.removeAll(keepingCapacity: true)
+        guard let data else { return }
+        let settings = data.settings
+        let zoom = Int(windowState.zoom.rounded(.down))
+        scale = windowState.world
+        origin = CGPoint(x: bounds.midX, y: bounds.midY - MapWindow.y(windowState.latitude) * scale)
+        if settings.tours && zoom >= settings.tourZoom {
+            for tour in data.tours where tour.id != data.active?.id && windowState.contains(tour) {
+                let path = UIBezierPath()
+                var anchor: CGPoint?
+                for line in tour.overview {
+                    for (i,p) in line.enumerated() {
+                        let point = project(p.latitude, p.longitude)
+                        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                        if anchor == nil && bounds.contains(point) { anchor = point }
+                    }
+                }
+                let color = tour.completed > 0 ? UIColor(WanderTheme.mapStart) : UIColor(red: 0.54, green: 0.35, blue: 0.74, alpha: 1)
+                stroke(path, color.withAlphaComponent(0.85), width: 3.5)
+                paths.append((path.cgPath, tour.id))
+                if let anchor, zoom >= settings.tourNames { caption(tour.name, at: anchor) }
+            }
+        }
+        if settings.route, let active = data.active {
+            for (index,line) in active.lines.enumerated() {
+                let path = UIBezierPath()
+                for (i,p) in line.enumerated() {
+                    let point = project(p.latitude, p.longitude)
+                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+                let dash = active.isStraight(index)
+                stroke(path, UIColor(WanderTheme.routeOutline), width: 8, dashed: dash)
+                stroke(path, UIColor(WanderTheme.gold), width: 5, dashed: dash)
+                paths.append((path.cgPath, active.id))
+            }
+        }
+        if settings.track, let track = data.recording {
+            let path = UIBezierPath()
+            for line in track.segments {
+                for (i,p) in line.enumerated() {
+                    let point = project(p.latitude, p.longitude)
+                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }
+            stroke(path, UIColor(WanderTheme.track), width: 4, dashed: true)
+        }
+        if zoom >= settings.osmZoom {
+            for p in data.nearby {
+                let layer = PlaceLayer.layers.first { $0.id == p.category }
+                badge(project(p.lat,p.lon), layer?.symbol ?? "mappin", UIColor(WanderTheme.waypoint),
+                      label: zoom >= settings.osmNames ? p.name : nil, item: .location(p), size: 23)
+            }
+        }
+        if settings.places && zoom >= settings.placeZoom {
+            for p in data.places {
+                let hex = UInt32(p.color.dropFirst(), radix: 16) ?? 0xb34c37
+                let color = UIColor(red: CGFloat(hex >> 16)/255, green: CGFloat((hex >> 8) & 255)/255,
+                                    blue: CGFloat(hex & 255)/255, alpha: 1)
+                badge(project(p.lat,p.lon), p.symbol, color, label: zoom >= settings.placeNames ? p.name : nil,
+                      item: .place(p.id), done: p.collected == true)
+            }
+        }
+        if settings.route, let tour = data.active {
+            let stops = tour.waypoints.filter { $0.role != "shape" }
+            for (i,stop) in stops.enumerated() {
+                let isGoal = i == stops.count - 1
+                let tint = i == 0 ? WanderTheme.mapStart : (isGoal ? WanderTheme.mapGoal : WanderTheme.waypoint)
+                badge(project(stop.latitude,stop.longitude), i == 0 ? "figure.hiking" : (isGoal ? "flag.fill" : "mappin"),
+                      UIColor(tint), label: zoom >= 14 ? stop.name : nil, item: .waypoint(stop.id))
+            }
+        }
+        if settings.photos {
+            var cells: [String: (CGPoint, [String])] = [:]
+            for photo in data.photos {
+                guard let p = photo.position else { continue }
+                let point = project(p.lat,p.lon)
+                guard bounds.contains(point) else { continue }
+                let key = "\(Int(point.x/40))-\(Int(point.y/40))"
+                cells[key, default:(point,[])].1.append(photo.url)
+            }
+            for (point,images) in cells.values {
+                badge(point, "camera.fill", UIColor(WanderTheme.night), label: images.count > 1 ? "\(images.count) Fotos" : nil,
+                      item: .photos(images), size: 31)
+            }
+        }
+        for person in data.people {
+            badge(project(person.lat, person.lon), "person.fill", UIColor(WanderTheme.position), label: person.name)
+        }
+        if let pin = data.pin { badge(project(pin.lat, pin.lon), "mappin", UIColor(WanderTheme.mapGoal), item: .location(pin)) }
+        if let p = data.position { badge(project(p.latitude,p.longitude), "location.fill", UIColor(WanderTheme.position)) }
+    }
+}

@@ -8,11 +8,13 @@ struct RoutePoint: Codable, Hashable {
     let latitude: Double
     let longitude: Double
     let elevation: Double?
+    let elapsed: Double?
 
-    init(latitude: Double, longitude: Double, elevation: Double? = nil) {
+    init(latitude: Double, longitude: Double, elevation: Double? = nil, elapsed: Double? = nil) {
         self.latitude = latitude
         self.longitude = longitude
         self.elevation = elevation
+        self.elapsed = elapsed
     }
 
     init(from decoder: Decoder) throws {
@@ -20,6 +22,7 @@ struct RoutePoint: Codable, Hashable {
         longitude = try list.decode(Double.self)
         latitude = try list.decode(Double.self)
         elevation = list.isAtEnd ? nil : try list.decodeIfPresent(Double.self)
+        elapsed = list.isAtEnd ? nil : try list.decodeIfPresent(Double.self)
         guard (-180...180).contains(longitude), (-90...90).contains(latitude) else {
             throw WanderError.invalidResponse
         }
@@ -30,6 +33,7 @@ struct RoutePoint: Codable, Hashable {
         try list.encode(longitude)
         try list.encode(latitude)
         try list.encode(elevation)
+        try list.encode(elapsed)
     }
 }
 
@@ -40,9 +44,10 @@ struct TourWaypoint: Identifiable, Codable, Hashable {
     let latitude: Double
     let longitude: Double
     let role: String
+    let photos: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, description, role, latitude = "lat", longitude = "lon"
+        case id, name, description, role, photos, latitude = "lat", longitude = "lon"
     }
 
     init(from decoder: Decoder) throws {
@@ -51,6 +56,7 @@ struct TourWaypoint: Identifiable, Codable, Hashable {
         name = try c.decode(String.self, forKey: .name)
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         role = try c.decodeIfPresent(String.self, forKey: .role) ?? "via"
+        photos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []
         latitude = try c.decode(Double.self, forKey: .latitude)
         longitude = try c.decode(Double.self, forKey: .longitude)
         guard (-180...180).contains(longitude), (-90...90).contains(latitude) else {
@@ -63,6 +69,17 @@ struct TourVisit: Identifiable, Codable, Hashable {
     let id: Int
     let date: String?
     let track: String?
+    let photos: [String]
+
+    private enum CodingKeys: String, CodingKey { case id, date, track, photos }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        date = try c.decodeIfPresent(String.self, forKey: .date)
+        track = try c.decodeIfPresent(String.self, forKey: .track)
+        photos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []
+    }
 }
 
 struct Tour: Identifiable, Codable, Hashable {
@@ -77,18 +94,37 @@ struct Tour: Identifiable, Codable, Hashable {
     let ascent: Double
     let descent: Double
     let planned: Bool
+    let completed: Int
+    let visibility: String
+    let editable: Bool
+    let owner: Bool
+    let createdAt: String?
+    let plannedDate: String?
+    let visitYears: [Int]
+    let photos: [String]
+    let photoInfo: [String: PhotoInfo]
     let waypoints: [TourWaypoint]
     let visits: [TourVisit]
     private let line: [[RoutePoint]]
     private let segments: [Segment]?
-    private struct Segment: Codable, Hashable { let points: [RoutePoint] }
+    private struct Segment: Codable, Hashable {
+        let points: [RoutePoint]
+        let mode: String?
+        let duration: Double?
+    }
 
+    var segmentDurations: [Double?] { segments?.map(\.duration) ?? [] }
+    func isStraight(_ index: Int) -> Bool { segments?[index].mode == "straight" }
+
+    var overview: [[RoutePoint]] { line.isEmpty ? lines : line }
     var isDetail: Bool { segments != nil }
     var lines: [[RoutePoint]] { segments?.map(\.points) ?? line }
 
     private enum CodingKeys: String, CodingKey {
         case id, revision, name, location, description, activity, distance, duration,
              ascent, descent, planned, waypoints, visits, line, segments
+        case completed, visibility, editable, owner, photos, photoInfo = "photo_info"
+        case plannedDate = "planned_date", createdAt = "created_at", visitYears = "visit_years"
     }
 
     init(from decoder: Decoder) throws {
@@ -107,6 +143,15 @@ struct Tour: Identifiable, Codable, Hashable {
             throw WanderError.invalidResponse
         }
         planned = try c.decodeIfPresent(Bool.self, forKey: .planned) ?? false
+        completed = try c.decodeIfPresent(Int.self, forKey: .completed) ?? 0
+        editable = try c.decodeIfPresent(Bool.self, forKey: .editable) ?? false
+        owner = try c.decodeIfPresent(Bool.self, forKey: .owner) ?? false
+        visibility = try c.decodeIfPresent(String.self, forKey: .visibility) ?? "private"
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
+        plannedDate = try c.decodeIfPresent(String.self, forKey: .plannedDate)
+        visitYears = try c.decodeIfPresent([Int].self, forKey: .visitYears) ?? []
+        photos = try c.decodeIfPresent([String].self, forKey: .photos) ?? []
+        photoInfo = try c.decodeIfPresent([String: PhotoInfo].self, forKey: .photoInfo) ?? [:]
         visits = try c.decodeIfPresent([TourVisit].self, forKey: .visits) ?? []
         line = try c.decodeIfPresent([[RoutePoint]].self, forKey: .line) ?? []
         segments = try c.decodeIfPresent([Segment].self, forKey: .segments)
@@ -126,12 +171,13 @@ struct WanderSession: Decodable {
     let csrf: String
     let auth: Mode
     let appLogin: Bool?
+    let recordingUpload: Bool?
     let loginError: String?
     let publicRead: Bool?
     let groups: [WanderGroup]?
 
     private enum CodingKeys: String, CodingKey {
-        case user, csrf, auth, appLogin, loginError, groups, publicRead = "public"
+        case user, csrf, auth, appLogin, recordingUpload, loginError, groups, publicRead = "public"
     }
 }
 
@@ -255,24 +301,23 @@ struct ServerConfiguration: Equatable {
         return request
     }
 
-    func upload(gpx: Data, to tour: Tour, date: Date, visitID: Int?, csrf: String) throws -> URLRequest {
+    func upload(gpx: Data, recordingID: UUID, assignment: RecordingUpload, csrf: String) throws -> URLRequest {
+        let target = assignment.target
+        guard target.scope.hasPrefix(origin.absoluteString + "#"), assignment.status == .pending
+        else { throw WanderError.authentication }
         let boundary = "WanderNavi-\(UUID().uuidString)"
         var body = Data()
         let path: String
-        if let visitID {
-            guard tour.visits.contains(where: { $0.id == visitID && $0.track == nil }) else {
-                throw WanderError.message("Diese Begehung ist nicht verfügbar oder hat bereits eine Aufzeichnung.")
-            }
+        var fields = [("recording_id", recordingID.uuidString), ("revision", String(target.revision))]
+        if let visitID = assignment.visitID {
             path = "/api/visits/\(visitID)/track"
+            fields.append(("tour_id", String(target.id)))
         } else {
-            path = "/api/tours/\(tour.id)/visits"
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.calendar = Calendar(identifier: .gregorian)
-            formatter.dateFormat = "yyyy-MM-dd"
-            for (field, value) in [("revision", String(tour.revision)), ("date", formatter.string(from: date))] {
-                body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"\r\n\r\n\(value)\r\n".utf8))
-            }
+            path = "/api/tours/\(target.id)/visits"
+            fields.append(("date", assignment.day))
+        }
+        for (field, value) in fields {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(field)\"\r\n\r\n\(value)\r\n".utf8))
         }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"track\"; filename=\"Tour.gpx\"\r\nContent-Type: application/gpx+xml\r\n\r\n".utf8))
         body.append(gpx)

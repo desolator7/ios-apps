@@ -1,32 +1,8 @@
 import MapKit
+import Network
 import SwiftUI
 
-private struct GeoPlace: Decodable, Identifiable {
-    let id = UUID()
-    let name: String
-    let lat, lon: Double
-    private enum CodingKeys: CodingKey { case name, lat, lon }
-    var coordinate: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
-    var waypoint: [String: Any] {
-        ["name": name, "lat": lat, "lon": lon, "role": "via", "mode": "snap"]
-    }
-}
-
-private struct HikingPreview: Decodable {
-    struct Leg: Decodable {
-        let mode: String
-        let points: [RoutePoint]
-        var coordinates: [CLLocationCoordinate2D] {
-            points.map { .init(latitude: $0.latitude, longitude: $0.longitude) }
-        }
-    }
-
-    let distance, duration, ascent: Double
-    let segments: [Leg]
-    var hasGap: Bool { segments.contains { $0.mode == "straight" } }
-}
-
-private struct PlaceLayer: Identifiable {
+struct PlaceLayer: Identifiable {
     let id, title, symbol: String
 
     init(_ id: String, _ title: String, _ symbol: String) {
@@ -36,7 +12,6 @@ private struct PlaceLayer: Identifiable {
     }
 
     static let layers: [Self] = [
-        .init("", "Keine OSM-Orte", "eye.slash"),
         .init("viewpoint", "Aussichtspunkte", "binoculars"),
         .init("summit", "Gipfel", "mountain.2"),
         .init("mountain-pass", "Pässe", "point.topleft.down.to.point.bottomright.curvepath"),
@@ -68,274 +43,332 @@ private struct PlaceLayer: Identifiable {
     ]
 }
 
-struct GeoExplorer: View {
-    @EnvironmentObject private var server: WanderServer
-    @Environment(\.verticalSizeClass) private var verticalSize
-    private static let initial = MKCoordinateRegion(
-        center: .init(latitude: 51.2, longitude: 10.4),
-        latitudinalMeters: 770_000, longitudinalMeters: 520_000
-    )
-    @State private var camera: MapCameraPosition = .region(Self.initial)
-    @State private var region = Self.initial
-    @State private var query = ""
-    @State private var searching = false
-    @State private var suggestions: [GeoPlace] = []
-    @State private var searchHint = ""
-    @State private var layerID = ""
-    @State private var nearby: [GeoPlace] = []
-    @State private var layerHint = ""
-    @State private var selected: UUID?
-    @State private var pin: GeoPlace?
-    @State private var start: GeoPlace?
-    @State private var goal: GeoPlace?
-    @State private var preview: HikingPreview?
-    @State private var routing = false
-    @State private var routeProblem: String?
-    @State private var request: UUID?
+enum SectionTab: String { case tours = "Touren", places = "Orte" }
+enum MapSheet: String, Identifiable {
+    case archive, group, offline, layers, search, photos, gallery
+    var id: String { rawValue }
+}
 
-    private var layer: PlaceLayer {
-        PlaceLayer.layers.first { $0.id == layerID } ?? PlaceLayer.layers[0]
+@MainActor
+final class Explorer: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var settings = ExplorerSettings()
+    @Published var window = MapWindow()
+    @Published var move = 0
+    @Published var following = false
+    @Published var fix: CLLocation?
+    @Published var online = true
+    @Published var places: [MapPlace] = []
+    @Published var nearby: [MapLocation] = []
+    @Published var images: [String: [String: PhotoInfo]] = [:]
+    @Published var people: [GroupPosition] = []
+    @Published var refreshID = 0
+    @Published var tab = SectionTab.tours
+    @Published var level = 0
+    @Published var sheet: MapSheet?
+    @Published var planner: PlannerRequest?
+    @Published var copyRequest: PlannerRequest?
+    @Published var changeTo: Tour?
+    @Published var selected: Tour?
+    @Published var place: MapPlace?
+    @Published var pin: MapLocation?
+    @Published var active: Tour?
+    @Published var waypoint: TourWaypoint?
+    @Published var preview: [String] = []
+    @Published var message: String?
+    @Published var hint: String?
+    @Published var loading: Int?
+    @Published var layerHint: String?
+    @Published var updatingStamp = false
+
+    private let network = NWPathMonitor()
+    private let locator = CLLocationManager()
+    private var waiting = false
+    private var namespace = ""
+    private var selection = UUID()
+    private var restored = false
+    private var lastRouteKey: String { namespace + ".route" }
+
+    override init() {
+        super.init()
+        network.pathUpdateHandler = { [weak self] path in
+            let connected = path.status == .satisfied
+            Task { @MainActor [weak self] in self?.online = connected }
+        }
+        network.start(queue: DispatchQueue(label: "WanderNavi.Map"))
+        locator.delegate = self
     }
 
-    private var focus: GeoPlace {
-        pin ?? GeoPlace(name: "Kartenmitte", lat: region.center.latitude, lon: region.center.longitude)
+    deinit { network.cancel() }
+
+    func restore(scope: String?) {
+        guard !restored else { return }
+        restored = true
+        namespace = "map." + (scope ?? "local")
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: namespace + ".settings"),
+           let value = try? JSONDecoder().decode(ExplorerSettings.self, from: data) { settings = value }
+        if let data = defaults.data(forKey: namespace + ".window"),
+           let value = try? JSONDecoder().decode(MapWindow.self, from: data) { window = value; move += 1 }
     }
 
-    var body: some View {
-        VStack(spacing: 0) {
-            MapReader { reader in
-                map.onTapGesture { location in
-                    // When a category is active, MapKit handles marker selection.
-                    guard layerID.isEmpty, let point = reader.convert(location, from: .local) else { return }
-                    pin = GeoPlace(name: "Markierung", lat: point.latitude, lon: point.longitude)
-                }
-            }
-            controls
-        }
-            .wanderScreen()
-            .navigationTitle("Orte & Wege")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Menu {
-                    Picker("OpenStreetMap", selection: $layerID) {
-                        ForEach(PlaceLayer.layers) { item in
-                            Label(item.title, systemImage: item.symbol).tag(item.id)
-                        }
-                    }
-                } label: {
-                    Label("OSM-Orte", systemImage: layerID.isEmpty ? "square.3.layers.3d" : layer.symbol)
-                }
-                Button("Zurücksetzen", systemImage: "arrow.counterclockwise") { reset() }
-            }
-            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Ort, PLZ oder Wanderziel")
-            .searchSuggestions {
-                if !searchHint.isEmpty { Text(searchHint).foregroundStyle(WanderTheme.secondaryText) }
-                ForEach(suggestions) { item in
-                    Button { pick(item) } label: {
-                        Label(item.name, systemImage: "mappin.and.ellipse")
-                    }
-                }
-            }
-            .onSubmit(of: .search) { if let first = suggestions.first { pick(first) } }
-            .task(id: query) { await search() }
-            .task(id: nearbyPath) { await loadNearby() }
-            .task(id: request) { await calculate() }
-            .onChange(of: server.scope) { _, _ in reset() }
+    func saveSettings() {
+        guard restored else { return }
+        var values = settings
+        values.tourQuery = ""
+        values.placeQuery = ""
+        UserDefaults.standard.set(try? JSONEncoder().encode(values), forKey: namespace + ".settings")
     }
 
-    private var map: some View {
-        Map(position: $camera, selection: $selected) {
-            if let preview {
-                ForEach(preview.segments.indices, id: \.self) { index in
-                    let leg = preview.segments[index]
-                    let coordinates = leg.coordinates
-                    let dash: [CGFloat] = leg.mode == "straight" ? [8, 12] : []
-                    MapPolyline(coordinates: coordinates)
-                        .stroke(WanderTheme.routeOutline, style: StrokeStyle(lineWidth: 8, lineCap: .round, dash: dash))
-                    MapPolyline(coordinates: coordinates)
-                        .stroke(WanderTheme.gold, style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: dash))
-                }
-            }
-            ForEach(nearby) { place in
-                Marker(place.name.isEmpty ? layer.title : place.name,
-                       systemImage: layer.symbol, coordinate: place.coordinate)
-                    .tint(WanderTheme.waypoint).tag(place.id)
-            }
-            if let start { Marker("Start", systemImage: "figure.hiking", coordinate: start.coordinate).tint(WanderTheme.mapStart) }
-            if let goal { Marker("Ziel", systemImage: "flag.fill", coordinate: goal.coordinate).tint(WanderTheme.mapGoal) }
-            if let pin { Marker(pin.name, coordinate: pin.coordinate).tint(WanderTheme.position) }
-        }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
-        .mapControls { MapCompass(); MapScaleView() }
-        .onMapCameraChange { context in
-            region = context.region
-            if camera.positionedByUser { pin = nil }
-        }
-        .onChange(of: selected) { _, id in
-            guard let id, let point = nearby.first(where: { $0.id == id }) else { return }
-            selected = nil
-            pick(GeoPlace(name: point.name.isEmpty ? layer.title : point.name, lat: point.lat, lon: point.lon))
-        }
-        .overlay {
-            if pin == nil {
-                Image(systemName: "plus.circle.fill").font(.title2)
-                    .symbolRenderingMode(.palette).foregroundStyle(WanderTheme.gold, WanderTheme.night)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
-        .overlay(alignment: .top) {
-            if !layerID.isEmpty {
-                Link(destination: URL(string: "https://www.openstreetmap.org/copyright")!) {
-                    Text("\(layer.title) · \(layerHint) · © OpenStreetMap")
-                        .font(.caption).multilineTextAlignment(.center)
-                        .foregroundStyle(WanderTheme.accent)
-                        .padding(8).background(WanderTheme.surface, in: RoundedRectangle(cornerRadius: 12))
-                }
-                .padding(.horizontal, 40).padding(.top, 8)
+    func changed(_ view: MapWindow, gesture: Bool) {
+        if gesture { following = false }
+        guard restored else { return }
+        if window != view { window = view }
+        UserDefaults.standard.set(try? JSONEncoder().encode(view), forKey: namespace + ".window")
+    }
+
+    func center(_ lat: Double, _ lon: Double, zoom: Double = 15) {
+        window.latitude = lat
+        window.longitude = lon
+        window.zoom = zoom
+        move += 1
+    }
+
+    func zoom(_ by: Double) {
+        window.zoom = min(19, max(1, window.zoom + by))
+        move += 1
+    }
+
+    func frame(_ tour: Tour) {
+        following = false
+        window.fit(tour.lines, pins: tour.waypoints)
+        move += 1
+    }
+
+    func locate(_ current: CLLocation?, recording: Bool) {
+        if following { following = false; return }
+        following = recording
+        if let current, abs(current.timestamp.timeIntervalSinceNow) < 30 {
+            center(current.coordinate.latitude, current.coordinate.longitude, zoom: max(15, window.zoom))
+        } else {
+            waiting = true
+            switch locator.authorizationStatus {
+            case .notDetermined: locator.requestWhenInUseAuthorization()
+            default: locationManagerDidChangeAuthorization(locator)
             }
         }
     }
 
-    private var controls: some View {
-        VStack(spacing: 8) {
-            if verticalSize != .compact {
-                Text(pin?.name ?? (layerID.isEmpty ? "Karte antippen oder verschieben" : "Ort antippen oder Karte verschieben"))
-                    .font(.subheadline).lineLimit(2)
-            }
-            HStack {
-                Button("Start", systemImage: start == nil ? "circle" : "checkmark.circle.fill") {
-                    start = focus
-                    pin = nil
-                    invalidate()
-                }
-                Button("Ziel", systemImage: goal == nil ? "flag" : "flag.fill") {
-                    goal = focus
-                    pin = nil
-                    invalidate()
-                }
-                Button {
-                    request = UUID()
-                } label: {
-                    if routing { ProgressView().tint(WanderTheme.night) } else { Label("Weg", systemImage: "figure.hiking") }
-                }
-                .wanderPrimaryButton()
-                .disabled(start == nil || goal == nil || !server.signedIn || routing)
-            }
-            .buttonStyle(.bordered)
-            if let routeProblem {
-                Text(routeProblem).foregroundStyle(WanderTheme.error).font(.footnote)
-            } else if let preview {
-                let km = (preview.distance / 1000).formatted(.number.precision(.fractionLength(1)))
-                let minutes = (preview.duration / 60).rounded().formatted()
-                Text("\(km) km   ·   \(minutes) min   ·   ↗ \(preview.ascent.rounded().formatted()) m")
-                    .font(.subheadline.monospacedDigit().weight(.medium))
-                if preview.hasGap {
-                    Label("Gestrichelt ist nur die Luftlinie. Kein Weg gefunden.", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(WanderTheme.warning)
-                }
-            } else if !server.signedIn {
-                Text("Melde dich für die Wegberechnung an.").font(.caption).foregroundStyle(WanderTheme.mutedText)
-            }
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard waiting else { return }
+        switch manager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse: manager.requestLocation()
+        case .notDetermined: break
+        default:
+            waiting = false
+            following = false
+            message = "Erlaube den Standortzugriff in den iPhone-Einstellungen."
         }
-        .padding(.vertical, 10).padding(.horizontal, 8)
-        .frame(maxWidth: .infinity).wanderPanel()
     }
 
-    private func pick(_ place: GeoPlace) {
-        searching = false
-        query = ""
-        pin = place
-        camera = .region(MKCoordinateRegion(center: place.coordinate, latitudinalMeters: 2200, longitudinalMeters: 2200))
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard waiting, let value = locations.last else { return }
+        waiting = false
+        fix = value
+        center(value.coordinate.latitude, value.coordinate.longitude, zoom: max(15, window.zoom))
     }
 
-    private func invalidate() {
-        request = nil
-        preview = nil
-        routing = false
-        routeProblem = nil
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        waiting = false
+        following = false
+        message = "Der Standort ist gerade nicht verfügbar."
     }
 
-    private func reset() {
-        invalidate()
-        pin = nil
-        start = nil
-        goal = nil
-        query = ""
-        layerID = ""
-        selected = nil
+    var matchingPlaces: [MapPlace] {
+        let q = settings.placeQuery
+        return places.filter { p in
+            (settings.category == 0 || p.categoryID == settings.category)
+                && (settings.stamps == "Alle" || p.collected == (settings.stamps == "Gesammelt"))
+                && (q.isEmpty || [p.name,p.category,p.description,p.location].contains { $0.localizedStandardContains(q) })
+        }
     }
 
-    private func search() async {
-        suggestions = []
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (3...100).contains(text.count),
-              let q = text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
-            searchHint = "Bitte 3 bis 100 Zeichen eingeben."
+    func photos(_ tours: [Tour], _ places: [MapPlace]) -> [PhotoInfo] {
+        guard settings.photos else { return [] }
+        var result = [Int: PhotoInfo]()
+        func add(_ info: [String: PhotoInfo]) {
+            for p in info.values where p.position != nil { result[p.photoID] = p }
+        }
+        for tour in tours { if let info = images[String(tour.id)] { add(info) } }
+        for p in places { add(p.photoInfo) }
+        if let active { add(active.photoInfo) }
+        if let selected { add(selected.photoInfo) }
+        return result.values.sorted { $0.id < $1.id }
+    }
+
+    func refresh(_ server: WanderServer) async {
+        guard server.origin != nil, online else { return }
+        do {
+            try await server.refresh()
+            try Task.checkCancellation()
+            hint = nil
+            guard server.signedIn || server.session?.publicRead == true else { return }
+            let items: [MapPlace] = try await server.query("/api/pois")
+            try Task.checkCancellation()
+            places = items
+            if let place { self.place = items.first { $0.id == place.id } }
+            refreshID += 1
+        } catch { if !Task.isCancelled { hint = error.localizedDescription } }
+    }
+
+    func loadPhotos(_ server: WanderServer) async {
+        guard settings.photos, online, server.signedIn || server.session?.publicRead == true else {
+            images = [:]
             return
         }
-        searchHint = "Suche läuft …"
         do {
-            try await Task.sleep(for: .milliseconds(300))
-            let items: [GeoPlace] = try await server.query("/api/geocode?q=" + q)
-            try Task.checkCancellation()
-            suggestions = items.filter { CLLocationCoordinate2DIsValid($0.coordinate) }
-            searchHint = suggestions.isEmpty ? "Keine Treffer." : ""
-        } catch {
-            if !Task.isCancelled { searchHint = error.localizedDescription }
+            let result: [String: [String: PhotoInfo]] = try await server.query("/api/tours/photos")
+            if !Task.isCancelled { images = result }
+        } catch { if !Task.isCancelled { hint = "Kartenfotos konnten nicht geladen werden." } }
+    }
+
+    var osmQuery: String {
+        guard online, !settings.osm.isEmpty, window.zoom >= Double(settings.osmZoom) else { return "" }
+        let keys = PlaceLayer.layers.map(\.id).filter(settings.osm.contains).joined(separator: ",")
+        return "/api/osm?bbox=" + window.bounds.map { String($0) }.joined(separator: ",") + "&categories=" + keys
+    }
+
+    func loadOSM(_ server: WanderServer) async {
+        let query = osmQuery
+        layerHint = nil
+        guard !query.isEmpty, server.signedIn || server.session?.publicRead == true else {
+            nearby = []
+            if !settings.osm.isEmpty && online && window.zoom < Double(settings.osmZoom) {
+                layerHint = "OSM-Orte ab Zoom \(settings.osmZoom)"
+            }
+            return
         }
-    }
-
-    private var nearbyPath: String? {
-        guard !layerID.isEmpty else { return nil }
-        let dx = region.span.longitudeDelta / 2, dy = region.span.latitudeDelta / 2
-        let x = region.center.longitude, y = region.center.latitude
-        guard dx <= 0.25, dy <= 0.25, abs(x) + dx <= 180, abs(y) + dy <= 90 else { return nil }
-        return "/api/osm?bbox=\(x - dx),\(y - dy),\(x + dx),\(y + dy)&categories=\(layerID)"
-    }
-
-    private func loadNearby() async {
-        nearby = []
-        guard let path = nearbyPath else { layerHint = "Bitte näher heranzoomen"; return }
-        layerHint = "Lädt …"
         do {
             try await Task.sleep(for: .milliseconds(350))
-            let places: [GeoPlace] = try await server.query(path)
-            try Task.checkCancellation()
-            nearby = places.filter { CLLocationCoordinate2DIsValid($0.coordinate) }
-            layerHint = "\(nearby.count) Orte"
+            let result: [MapLocation] = try await server.query(query)
+            if !Task.isCancelled { nearby = result.filter(\.valid) }
         } catch {
-            if !Task.isCancelled { layerHint = error.localizedDescription }
+            if !Task.isCancelled { nearby = []; layerHint = "OSM-Orte nicht verfügbar. Bitte näher heranzoomen." }
         }
     }
 
-    private func calculate() async {
-        guard request != nil, let start, let goal else { return }
-        guard start.lat != goal.lat || start.lon != goal.lon else {
-            routeProblem = "Bitte wähle unterschiedliche Punkte für Start und Ziel."
-            return
-        }
-        routeProblem = nil
-        routing = true
-        do {
-            let result: HikingPreview = try await server.post("/api/route", data: [
-                "activity": "hike", "waypoints": [start.waypoint, goal.waypoint]
-            ])
-            try Task.checkCancellation()
-            let points = result.segments.flatMap(\.coordinates)
-            guard points.count > 1 else { throw WanderError.invalidResponse }
-            preview = result
-            pin = nil
-            let bounds = points.reduce(MKMapRect.null) { area, location in
-                area.union(MKMapRect(origin: MKMapPoint(location), size: MKMapSize(width: 1, height: 1)))
+    func followGroup(_ server: WanderServer, visible: Bool) async {
+        people = []
+        guard visible, online, server.signedIn, settings.group else { return }
+        while !Task.isCancelled {
+            do {
+                let fresh = try await server.positions()
+                try Task.checkCancellation()
+                let start = Date()
+                for _ in 0..<15 {
+                    let current = fresh.filter { $0.remaining > Date().timeIntervalSince(start) }
+                    if people.count != current.count || start.timeIntervalSinceNow > -1 { people = current }
+                    try await Task.sleep(for: .seconds(1))
+                }
+            } catch {
+                if Task.isCancelled { return }
+                people = []
+                try? await Task.sleep(for: .seconds(15))
             }
-            camera = .rect(bounds.insetBy(dx: -bounds.size.width * 0.18, dy: -bounds.size.height * 0.18))
-        } catch {
-            if !Task.isCancelled { routeProblem = error.localizedDescription }
         }
-        if !Task.isCancelled {
-            routing = false
-            request = nil
+    }
+
+    func clear() {
+        selection = UUID()
+        loading = nil
+        place = nil
+        pin = nil
+        selected = nil
+        waypoint = nil
+    }
+
+    func show(_ point: MapLocation) {
+        clear()
+        sheet = nil
+        pin = point
+        tab = .places
+        level = 1
+        following = false
+        center(point.lat, point.lon, zoom: max(15, window.zoom))
+    }
+
+    func show(_ item: MapPlace) {
+        clear()
+        place = item
+        tab = .places
+        settings.places = true
+        level = 1
+        following = false
+        center(item.lat, item.lon, zoom: max(15, window.zoom))
+    }
+
+    func toggleStamp(_ item: MapPlace, server: WanderServer) async {
+        guard let key = item.primary, let user = server.session?.user, !updatingStamp else { return }
+        updatingStamp = true
+        defer { updatingStamp = false }
+        do {
+            let updated: MapPlace = try await server.post("/api/pois/\(item.id)/values", data: [
+                "expected_user_id": user.id, "expected_version": item.version, "values": [key: item.collected != true]
+            ])
+            update(updated)
+        } catch { message = error.localizedDescription }
+    }
+
+    func update(_ item: MapPlace) {
+        if let index = places.firstIndex(where: { $0.id == item.id }) { places[index] = item }
+        if place?.id == item.id { place = item }
+    }
+
+    func activate(_ tour: Tour?) {
+        active = tour
+        if let tour {
+            settings.route = true
+            UserDefaults.standard.set("\(tour.id)/\(tour.revision)", forKey: lastRouteKey)
+        } else { UserDefaults.standard.removeObject(forKey: lastRouteKey) }
+    }
+
+    func restoreRoute(_ offline: OfflineStore, server: WanderServer) async {
+        guard let scope = server.scope, offline.scope == scope, active == nil else { return }
+        let key = UserDefaults.standard.string(forKey: lastRouteKey)
+        if let saved = offline.packages.first(where: { "\($0.id)/\($0.tour.revision)" == key }) {
+            active = saved.tour
+        } else if let key, let id = Int(key.split(separator: "/").first ?? ""), online,
+                  let tour = try? await server.detail(id), key == "\(tour.id)/\(tour.revision)",
+                  active == nil, !Task.isCancelled, key == UserDefaults.standard.string(forKey: lastRouteKey) {
+            active = tour
         }
+    }
+
+    func show(_ tour: Tour, server: WanderServer, offline: OfflineStore, recording: Bool, saved: Bool = false) async {
+        clear()
+        let token = selection
+        tab = .tours
+        if level == 0 { window.height *= 0.56 }
+        level = 1
+        sheet = nil
+        selected = tour
+        frame(tour)
+        let local = offline.scope == server.scope ? offline.packages.first { $0.id == tour.id && $0.tour.revision == tour.revision }?.tour : nil
+        var route = tour
+        if !route.isDetail {
+            loading = tour.id
+            defer { if token == selection { loading = nil } }
+            do {
+                if !online { throw URLError(.notConnectedToInternet) }
+                route = try await server.detail(tour.id)
+            } catch {
+                guard token == selection else { return }
+                guard let local else { message = error.localizedDescription; return }
+                route = local
+            }
+        }
+        guard token == selection, !Task.isCancelled else { return }
+        selected = route
+        if !recording { activate(route) }
+        else if saved { changeTo = route }
     }
 }

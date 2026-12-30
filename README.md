@@ -1,6 +1,6 @@
 # iOS-Apps
 
-[WanderNavi für iPhone](WanderNavi/README.md) nutzt das WanderNavi-Backend für Touren, Geo-Suche und GPX. Die Live-Freigabe in Gruppen erfordert eine separat installierte Servererweiterung.
+[WanderNavi für iPhone](WanderNavi/README.md) verbindet Karten, Tourenplanung, Fotos und GPX-Aufzeichnung. Die Live-Freigabe in Gruppen erfordert eine separat installierte Servererweiterung.
 
 ## Gemeinsame SideStore-Quelle
 

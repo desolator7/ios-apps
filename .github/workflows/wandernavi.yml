@@ -24,14 +24,16 @@ jobs:
       - run: swift test
       - name: iPhone-App bauen und prüfen
         run: |
-          xcodebuild -project WanderNavi.xcodeproj -target WanderNavi \
-            -configuration Release -sdk iphoneos \
-            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" \
+          xcodebuild -project WanderNavi.xcodeproj -scheme WanderNavi \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/WanderNavi" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
           mkdir Payload
-          cp -R "$RUNNER_TEMP/products/WanderNavi.app" Payload/
+          cp -R "$RUNNER_TEMP/WanderNavi/Build/Products/Release-iphoneos/WanderNavi.app" Payload/
           lipo Payload/WanderNavi.app/WanderNavi -verify_arch arm64
+          otool -L Payload/WanderNavi.app/WanderNavi | grep -F '@rpath/MapLibre.framework/MapLibre'
+          lipo Payload/WanderNavi.app/Frameworks/MapLibre.framework/MapLibre -verify_arch arm64
           plutil -extract UIBackgroundModes.0 raw Payload/WanderNavi.app/Info.plist | grep -Fx location
           zip -qry WanderNavi.ipa Payload
           unzip -t WanderNavi.ipa

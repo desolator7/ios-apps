@@ -5,6 +5,7 @@ import Foundation
 struct RecordingStore {
     private enum Event: Codable {
         case start(UUID, Date)
+        case context(String, RecordingTour?)
         case pause(Date)
         case resume(Date)
         case point(TrackPoint)
@@ -58,11 +59,15 @@ struct RecordingStore {
         return data
     }
 
-    func start(at date: Date) throws -> Recording {
+    func start(at date: Date, tour: RecordingTour? = nil) throws -> Recording {
         guard !files.fileExists(atPath: journal(active).path) else { throw CocoaError(.fileWriteFileExists) }
-        let item = Recording(startedAt: date)
+        var item = Recording(startedAt: date)
+        let day = RecordingUpload.localDay(date)
+        item.startedTour = tour
+        item.startedDay = day
         try files.createDirectory(at: active, withIntermediateDirectories: true)
-        let data = try line(.start(item.id, date))
+        var data = try line(.start(item.id, date))
+        data.append(try line(.context(day, tour)))
         #if os(iOS)
         try data.write(to: journal(active), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -124,6 +129,9 @@ struct RecordingStore {
         for line in lines.dropFirst() {
             switch try decoder.decode(Event.self, from: line) {
             case .start: throw CocoaError(.fileReadCorruptFile)
+            case let .context(day, tour):
+                item.startedDay = day
+                item.startedTour = tour
             case let .pause(date): item.pause(at: date)
             case let .resume(date): item.resume(at: date)
             case let .point(point): item.append(point)
@@ -145,12 +153,19 @@ struct RecordingStore {
         return completed
     }
 
+    func update(_ item: Recording) throws {
+        guard item.endedAt != nil else { throw CocoaError(.fileWriteUnknown) }
+        try JSONEncoder().encode(item.summary).write(to: summary(archive(item.id)), options: .atomic)
+    }
+
     func load(_ item: Recording) throws -> Recording {
         guard item.points.count != item.pointCount, let end = item.endedAt else { return item }
-        let full = try readJournal(in: archive(item.id), endedAt: end)
+        var full = try readJournal(in: archive(item.id), endedAt: end)
         guard full.id == item.id, full.pointCount == item.pointCount else {
             throw CocoaError(.fileReadCorruptFile)
         }
+        full.upload = item.upload
+        full.startedTour = item.startedTour
         return full
     }
 

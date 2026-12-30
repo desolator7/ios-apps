@@ -139,23 +139,28 @@ final class ServerTests: XCTestCase {
     }
 
     func testGPXToExistingOrNewVisit() throws {
+        let id = UUID()
+        let target = try XCTUnwrap(RecordingTour(tour(), scope: config.origin.absoluteString + "#1"))
         func upload(_ visit: Int?) throws -> (String?, String) {
-            let request = try config.upload(gpx: Data("<gpx/>".utf8), to: tour(), date: Date(), visitID: visit, csrf: "test")
+            let assignment = try RecordingUpload(target: target, visitID: visit, day: "2026-03-01")
+            let request = try config.upload(gpx: Data("<gpx/>".utf8), recordingID: id, assignment: assignment, csrf: "test")
             let type = try XCTUnwrap(request.value(forHTTPHeaderField: "Content-Type"))
             XCTAssertTrue(type.hasPrefix("multipart/form-data; boundary="))
             let boundary = try XCTUnwrap(type.split(separator: "=").last)
             let body = String(decoding: try XCTUnwrap(request.httpBody), as: UTF8.self)
+            XCTAssertTrue(body.contains("name=\"recording_id\"\r\n\r\n\(id.uuidString)\r\n"))
+            XCTAssertTrue(body.contains("name=\"revision\"\r\n\r\n11\r\n"))
             XCTAssertTrue(body.contains("name=\"track\"; filename=\"Tour.gpx\""))
             XCTAssertTrue(body.hasSuffix("\r\n\r\n<gpx/>\r\n--\(boundary)--\r\n"))
             return (request.url?.path, body)
         }
         let (newPath, newBody) = try upload(nil)
         XCTAssertEqual(newPath, "/api/tours/5/visits")
-        XCTAssertTrue(newBody.contains("name=\"revision\"\r\n\r\n11\r\n"))
-        XCTAssertTrue(newBody.contains("name=\"date\""))
+        XCTAssertTrue(newBody.contains("name=\"date\"\r\n\r\n2026-03-01\r\n"))
         let (path, body) = try upload(1)
         XCTAssertEqual(path, "/api/visits/1/track")
-        XCTAssertFalse(body.contains("revision"))
+        XCTAssertTrue(body.contains("name=\"tour_id\"\r\n\r\n5\r\n"))
+        XCTAssertFalse(body.contains("name=\"date\""))
         XCTAssertThrowsError(try upload(2))
         XCTAssertThrowsError(try upload(3))
     }

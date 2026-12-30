@@ -1,0 +1,105 @@
+import Foundation
+import XCTest
+@testable import WanderCore
+
+final class ExplorerTests: XCTestCase {
+    private func tour(_ fields: [String: Any]) throws -> Tour {
+        var object: [String: Any] = ["id": 8, "revision": 15, "name": "Waldweg"]
+        object.merge(fields) { _, value in value }
+        return try JSONDecoder().decode(Tour.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    func testViewportFindsCrossingEdgesButDoesNotJoinDisconnectedSegments() throws {
+        let window = MapWindow(latitude: 0, longitude: 0, zoom: 10, width: 300, height: 300)
+        XCTAssertFalse(window.contains(lat: 0, lon: -1))
+        XCTAssertFalse(window.contains(lat: 0, lon: 1))
+        XCTAssertTrue(window.contains(try tour(["line": [[[-1, 0], [1, 0]]]])))
+        XCTAssertTrue(window.contains(try tour(["line": [[[0, 1], [0, -1]]]])))
+        XCTAssertTrue(window.contains(try tour(["line": [[[1, 1], [-1, -1]]]])))
+        XCTAssertFalse(window.contains(try tour(["line": [[[-1, 0], [0, 1]]]])))
+        XCTAssertFalse(window.contains(try tour(["line": [[[-1, 0], [-0.2, 0]], [[0.2, 0], [1, 0]]]])))
+        XCTAssertFalse(window.contains(try tour([:])))
+    }
+
+    func testFittingUsesTheEntireLineAndWaypoints() throws {
+        var window = MapWindow()
+        let item = try tour(["line": [[[10.0, 51.0], [10.5, 51.2]]],
+                             "waypoints": [["id": 4, "name": "Gipfel", "lat": 52.0, "lon": 11.0]]])
+        window.fit(item.lines, pins: item.waypoints)
+        XCTAssertTrue(window.contains(lat: 52, lon: 11))
+        XCTAssertTrue(window.contains(lat: 51, lon: 10))
+        XCTAssertEqual(window.longitude, 10.5, accuracy: 0.0001)
+        let previous = window
+        window.fit([])
+        XCTAssertEqual(window, previous)
+        XCTAssertEqual(MapWindow.latitude(MapWindow.y(51.5)), 51.5, accuracy: 0.0001)
+    }
+
+    func testYearFilterDistinguishesVisitsFromUpcomingPlans() throws {
+        let item = try tour(["created_at": "2015-03-01", "visit_years": [2018, 2019],
+                             "planned": true, "planned_date": "2026-06-03", "completed": 2])
+        var settings = ExplorerSettings()
+        XCTAssertFalse(settings.matches(item, currentYear: 2026))
+        XCTAssertTrue(settings.matches(try tour(["created_at": "2025-01-01"]), currentYear: 2026))
+        XCTAssertTrue(settings.matches(try tour([:]), currentYear: 2026))
+        settings.status = "Geplant"
+        XCTAssertTrue(settings.matches(item, currentYear: 2026))
+        XCTAssertFalse(settings.matches(try tour([:]), currentYear: 2026))
+        settings.year = 2018
+        XCTAssertFalse(settings.matches(item, currentYear: 2026))
+        settings.status = "Absolviert"
+        XCTAssertTrue(settings.matches(item, currentYear: 2026))
+        settings.year = 0
+        XCTAssertFalse(settings.matches(try tour(["completed": 0]), currentYear: 2026))
+        settings.status = "Meine"
+        XCTAssertFalse(settings.matches(item, currentYear: 2026))
+        let own = try tour(["owner": true, "visibility": "group", "activity": "mtb", "location": "Harz"])
+        settings.activity = "mtb"
+        settings.visibility = "group"
+        settings.tourQuery = "Harz"
+        XCTAssertTrue(settings.matches(own, currentYear: 2026))
+        settings.activity = "hike"
+        XCTAssertFalse(settings.matches(own, currentYear: 2026))
+    }
+
+    func testStampUsesOnlyThePrimaryFieldAndFallsBackToTheCategoryIcon() throws {
+        func place(primary: String?, values: [String: Bool]) throws -> MapPlace {
+            var data: [String: Any] = [
+                "id": 1, "name": "Hütte", "description": "", "location": "Harz", "lat": 51.7, "lon": 10.8,
+                "category_id": 7, "category": "Stempel", "category_icon": "stamp", "icon": "", "color": "#ffc327",
+                "visibility": "group", "editable": false, "photos": [], "photo_info": [String: Any](),
+                "version": 3, "values": values
+            ]
+            if let primary { data["primary"] = primary }
+            return try JSONDecoder().decode(MapPlace.self, from: JSONSerialization.data(withJSONObject: data))
+        }
+        let mark = try place(primary: "visited", values: ["visited": true, "other": false])
+        XCTAssertEqual(mark.collected, true)
+        XCTAssertEqual(mark.icon, "stamp")
+        XCTAssertEqual(try place(primary: "visited", values: ["other": true]).collected, false)
+        XCTAssertNil(try place(primary: nil, values: ["visited": true]).collected)
+    }
+
+    func testRemainingTimeUsesElapsedValuesAndSkipsShapingPointsAndNotes() throws {
+        let raw = Data(#"""
+        {"id":5,"revision":11,"name":"Waldweg",
+         "segments":[{"points":[[0,0,null,0],[0.01,0,null,100],[0.02,0,null,500]]},
+                     {"duration":100,"points":[[0.03,0,null,null],[0.04,0,null,null]]}],
+         "waypoints":[{"id":1,"name":"Start","lat":0,"lon":0},
+                      {"id":2,"name":"Form","role":"shape","lat":0,"lon":0.001},
+                      {"id":3,"name":"Notiz","role":"note","lat":0,"lon":0.002},
+                      {"id":4,"name":"Brunnen","lat":0,"lon":0.01},
+                      {"id":5,"name":"Ziel","lat":0,"lon":0.04}]}
+        """#.utf8)
+        let item = try JSONDecoder().decode(Tour.self, from: raw)
+        let course = Course(item.lines, durations: item.segmentDurations, total: 600, stops: item.waypoints)
+        XCTAssertEqual(course.duration, 600, accuracy: 0.01)
+        XCTAssertEqual(course.remaining(at: course.length / 3), 500, accuracy: 0.01)
+        XCTAssertEqual(course.remaining(at: course.length / 2), 300, accuracy: 0.01)
+        XCTAssertEqual(course.remaining(at: course.length + 1), 0)
+        let stop = try XCTUnwrap(course.next(after: 0))
+        XCTAssertEqual(stop.1, "Brunnen")
+        XCTAssertEqual(course.next(after: stop.0)?.1, "Ziel")
+        XCTAssertNil(course.next(after: course.length))
+    }
+}

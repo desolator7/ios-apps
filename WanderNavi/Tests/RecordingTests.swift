@@ -124,6 +124,55 @@ final class RecordingTests: XCTestCase {
         XCTAssertEqual(try store.recover()?.points, [point(1), point(3)])
     }
 
+    func testOriginalTourAndConfirmedTransferSurviveRestartWithoutSharingAccounts() throws {
+        let scope = "https://wander.example.org#4"
+        let source = Data(#"""
+        {"id":5,"revision":11,"name":"Waldweg","visits":[
+            {"id":7,"date":"2026-03-01","track":null},{"id":9,"track":"/api/assets/1"}]}
+        """#.utf8)
+        let tour = try JSONDecoder().decode(Tour.self, from: source)
+        XCTAssertNil(RecordingTour(tour, scope: nil))
+        XCTAssertNil(RecordingTour(tour, scope: "https://wander.example.org#guest"))
+        let target = try XCTUnwrap(RecordingTour(tour, scope: scope))
+        XCTAssertEqual(target.visits.map(\.id), [7])
+        let store = try makeStore()
+        var item = try store.start(at: epoch, tour: target)
+        try store.append(point(0), to: &item)
+        try store.append(point(5, lat: 51.01), to: &item)
+        let recovered = try XCTUnwrap(store.recover())
+        XCTAssertEqual(recovered.startedTour, target)
+        XCTAssertEqual(recovered.startedDay, item.startedDay)
+        var saved = try XCTUnwrap(store.finish(recovered, at: epoch.addingTimeInterval(10)))
+        XCTAssertTrue(saved.canUpload)
+        XCTAssertNil(saved.pendingUpload(for: scope))
+        XCTAssertNil(try store.history().first?.upload)
+        let originalGPX = try store.load(saved).gpx()
+        saved.upload = try RecordingUpload(target: target, visitID: 7, day: saved.day)
+        try store.update(saved)
+        var queued = try XCTUnwrap(store.history().first)
+        XCTAssertEqual(queued.pendingUpload(for: scope)?.visitID, 7)
+        XCTAssertNil(queued.pendingUpload(for: "https://wander.example.org#5"))
+        XCTAssertNil(queued.pendingUpload(for: "https://other.example.org#4"))
+        XCTAssertNil(queued.pendingUpload(for: nil))
+        queued.upload?.status = .review("Konflikt")
+        try store.update(queued)
+        XCTAssertNil(try store.history().first?.pendingUpload(for: scope))
+        queued.upload?.status = .uploaded
+        try store.update(queued)
+        XCTAssertNil(try store.history().first?.pendingUpload(for: scope))
+        XCTAssertEqual(try store.load(queued).gpx(), originalGPX)
+        XCTAssertEqual(try store.load(queued).summary, queued)
+    }
+
+    func testIsolatedPointsAreNeverAnUploadableTrack() {
+        var item = Recording(startedAt: epoch)
+        item.append(point(0))
+        item.append(point(130))
+        XCTAssertFalse(item.canUpload)
+        item.append(point(140))
+        XCTAssertTrue(item.canUpload)
+    }
+
     func testEmptyRecordingDoesNotClutterLibrary() throws {
         let store = try makeStore()
         let item = try store.start(at: epoch)

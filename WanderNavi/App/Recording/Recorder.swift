@@ -1,6 +1,7 @@
 import Combine
 import CoreLocation
 import Foundation
+import Network
 
 @MainActor
 final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
@@ -9,6 +10,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var isRecording = false
     @Published private(set) var location: CLLocation?
     @Published var message: String?
+    @Published var finished: Recording?
+    @Published private(set) var transmitting: UUID?
 
     private let manager = CLLocationManager()
     private let store = RecordingStore(
@@ -16,6 +19,11 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         exports: URL.temporaryDirectory.appendingPathComponent("WanderNavi-GPX")
     )
     private var waitingForPermission = false
+    private var startTour: RecordingTour?
+    private var syncing = false
+    private var retryRequested = false
+    private var connectionMonitor: NWPathMonitor?
+    private var delayedRetry: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -41,8 +49,9 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         manager.distanceFilter = enabled ? kCLDistanceFilterNone : 5
     }
 
-    func start() {
-        guard current == nil else { return }
+    func start(tour: Tour?, scope: String?) {
+        guard current == nil, !waitingForPermission else { return }
+        startTour = tour.flatMap { RecordingTour($0, scope: scope) }
         requestLocation()
     }
 
@@ -66,7 +75,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
                 if current != nil {
                     try store.resume(&current!, at: Date())
                 } else {
-                    current = try store.start(at: Date())
+                    current = try store.start(at: Date(), tour: startTour)
+                    startTour = nil
                 }
                 message = nil
                 location = nil
@@ -108,6 +118,8 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         do {
             if let completed = try store.finish(current, at: Date()) {
                 recordings.insert(completed, at: 0)
+                // Archive before presenting choices. An interrupted sheet cannot lose a track.
+                finished = completed
             } else {
                 message = "Es gab noch keine GPS-Punkte zum Speichern."
             }
@@ -117,13 +129,127 @@ final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
-    func delete(_ recording: Recording) {
+    @discardableResult
+    func delete(_ recording: Recording) -> Bool {
+        guard transmitting != recording.id else { return false }
         do {
             try store.delete(recording)
             recordings.removeAll { $0.id == recording.id }
+            return true
         } catch {
             message = "Löschen fehlgeschlagen. " + error.localizedDescription
+            return false
         }
+    }
+
+    func assign(_ summary: Recording, to target: RecordingTour?, visitID: Int?, using server: WanderServer) throws {
+        guard let index = recordings.firstIndex(of: summary), summary.id != transmitting,
+              summary.upload?.status != .uploaded else {
+            throw WanderError.message("Öffne die Aufzeichnung erneut, um ihren aktuellen Status zu sehen.")
+        }
+        var item = summary
+        if let target {
+            guard target.scope == server.scope, server.userID != nil, summary.canUpload else {
+                throw WanderError.message("Bitte prüfe die Aufzeichnung und das angemeldete Konto.")
+            }
+            item.upload = try RecordingUpload(target: target, visitID: visitID, day: item.day)
+        } else {
+            item.upload = nil
+        }
+        item.startedTour = nil
+        try store.update(item)
+        recordings[index] = item
+        Task { await retryPending(using: server) }
+    }
+
+    // Connectivity, foreground, and sign-in events can coincide. Drain one queue at a time.
+    func retryPending(using server: WanderServer) async {
+        guard !syncing else { retryRequested = true; return }
+        syncing = true
+        delayedRetry?.cancel()
+        delayedRetry = nil
+        defer {
+            transmitting = nil
+            syncing = false
+            if retryRequested {
+                retryRequested = false
+                Task { await retryPending(using: server) }
+            }
+        }
+        guard let scope = server.scope, server.userID != nil,
+              recordings.contains(where: { $0.pendingUpload(for: scope) != nil }) else {
+            stopMonitoring()
+            return
+        }
+        // After an offline launch only the last account is known. Verify the session first.
+        if server.session == nil {
+            do { try await server.refresh() }
+            catch is URLError { waitForNetwork(using: server); return }
+            catch { stopMonitoring(); return }
+        }
+        guard server.signedIn, server.scope == scope else { stopMonitoring(); return }
+        for item in recordings {
+            guard let upload = item.pendingUpload(for: scope), recordings.contains(item) else { continue }
+            guard !Task.isCancelled, server.scope == scope, server.signedIn else { return }
+            transmitting = item.id
+            var result = item
+            do {
+                let data = try await Task.detached(priority: .utility) { [store] in
+                    try store.load(item).gpx()
+                }.value
+                try Task.checkCancellation()
+                try await server.upload(gpx: data, recordingID: item.id, assignment: upload)
+                result.upload?.status = .uploaded
+            } catch is CancellationError {
+                return
+            } catch WanderError.authentication {
+                stopMonitoring()
+                return
+            } catch let error as URLError where [.notConnectedToInternet, .networkConnectionLost, .timedOut,
+                .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed].contains(error.code) {
+                waitForNetwork(using: server)
+                return
+            } catch {
+                guard !Task.isCancelled, server.scope == scope else { return }
+                // In particular, never silently change the approved revision or occupied visit.
+                result.upload?.status = .review(error.localizedDescription)
+            }
+            guard let index = recordings.firstIndex(of: item) else { continue }
+            do {
+                try store.update(result)
+                recordings[index] = result
+            } catch {
+                message = "Der Übertragungsstatus konnte nicht gespeichert werden. Die GPX bleibt auf dem iPhone."
+                return
+            }
+        }
+        stopMonitoring()
+    }
+
+    private func waitForNetwork(using server: WanderServer) {
+        if connectionMonitor == nil {
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { [weak self, weak server] path in
+                guard path.status == .satisfied else { return }
+                Task { @MainActor in
+                    if let server { await self?.retryPending(using: server) }
+                }
+            }
+            monitor.start(queue: DispatchQueue(label: "WanderNavi.GPX"))
+            connectionMonitor = monitor
+        }
+        // A server can become reachable again without any change of network interface.
+        delayedRetry = Task { [weak self, weak server] in
+            do { try await Task.sleep(for: .seconds(90)) } catch { return }
+            guard !Task.isCancelled, let self, let server, connectionMonitor?.currentPath.status == .satisfied else { return }
+            delayedRetry = nil
+            await retryPending(using: server)
+        }
+    }
+
+    private func stopMonitoring() {
+        connectionMonitor?.cancel()
+        connectionMonitor = nil
     }
 
     func load(_ recording: Recording) -> Recording? {

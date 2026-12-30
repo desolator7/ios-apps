@@ -1,12 +1,55 @@
 # WanderNavi für iPhone
 
-Die App ab iOS 17 ist ein zweiter Client für WanderNavi. Beide Clients lesen dieselben Touren, Gruppen und persönlichen Begehungen. Der ausführliche Planer, Fotos, das Stempelbuch und die Verwaltung bleiben in der PWA. Die App öffnet den Webplaner und Touren über die vorhandenen Permalinks. Änderungen an Svelte-Komponenten erscheinen nur in der Web-App.
+Mit WanderNavi ab iOS 17 kannst du auf dem iPhone Touren planen, Karten offline mitnehmen, Stempel sammeln und Fotos zuordnen. Die App und die Web-App greifen auf dieselben Touren, Orte und persönlichen Begehungen zu. Eine GPX-Aufzeichnung kannst du auch ohne Konto starten.
 
 ## Installieren und verbinden
 
 1. In SideStore die [gemeinsame Quelle](../README.md#gemeinsame-sidestore-quelle) hinzufügen und **WanderNavi** installieren. Alternativ auf GitHub unter **Releases** die unsignierte `WanderNavi.ipa` herunterladen und in SideStore unter **My Apps → +** auswählen.
-2. Unter **Server** die Hauptadresse deiner WanderNavi-Web-App eingeben und **Speichern und verbinden** wählen. Die App erkennt die Anmeldemethode automatisch.
+2. Im Menü **Server und Anmeldung** öffnen. Die HTTPS-Hauptadresse deiner WanderNavi-Web-App eingeben und **Speichern und verbinden** wählen. Die App erkennt die Anmeldemethode automatisch.
 3. Bei **Mit Authentik anmelden** kann iOS deine bestehende Authentik-Sitzung in Safari nutzen. Bestätige bei Bedarf den zweiten Faktor. Wenn du dich in WanderNavi abmeldest, bleibt die Authentik-Sitzung in Safari bestehen. Für lokale Konten Benutzername und Passwort direkt in der App eingeben.
+
+## Karte und Ortssuche
+
+Tippe auf der Karte oder in der Liste auf eine Tour oder einen Ort. Die Details öffnen sich am unteren Bildschirmrand. Ziehe die Leiste nach oben, um mehr zu sehen, oder nach unten, um Platz für die Karte zu schaffen.
+
+- Unter **Touren** kannst du nach Region, Status, Zeitraum, Aktivität und Sichtbarkeit filtern. Für ältere Touren wähle **Alle Jahre**. Die Voreinstellung umfasst dieses und letztes Jahr.
+- Unter **Orte** kannst du nach Kategorie und Stempeln filtern. Bei Orten mit Stempelfeld kannst du deinen Stempel direkt in den Details sammeln oder entfernen. **Nur im Kartenausschnitt** begrenzt die jeweilige Liste auf den sichtbaren Bereich.
+- **Ort suchen** findet über den WanderNavi-Server Adressen und Ortsnamen ab drei Zeichen. Tippe auf einen Treffer, um ihn auf der Karte zu sehen, und wähle bei Bedarf **Im Planer öffnen**.
+- Unter **Karten und Ebenen** wählst du Apple Karten, Satellit, Hybrid, OpenFreeMap oder die Offline-Topokarte. Touren, Orte, Fotos, aktive Route, GPX-Spur und Live-Gruppe kannst du einzeln einblenden. Lege fest, ab welcher Zoomstufe Touren, Orte und Namen erscheinen. Die 28 OpenStreetMap-Kategorien umfassen unter anderem Trinkwasser, Hütten und Bahnhöfe.
+
+## Planen
+
+Tippe unten auf **Planer**, um mit dem aktuellen Kartenausschnitt zu starten. Der Planer nutzt deine WanderNavi-Anmeldung. Du brauchst eine Internetverbindung und eine Serverversion mit integriertem Planer. Du kannst einen Ort oder Suchtreffer übernehmen. Bei einer vorhandenen Tour wähle **Bearbeiten** oder bei fehlenden Schreibrechten **Kopie planen**. Nach dem Speichern zeigt die App die Tour auf der Karte.
+
+Entwürfe bleiben auf dem iPhone, getrennt nach Server und Konto. Die App und der Planer in Safari haben eigene Entwürfe. Eine laufende Aufzeichnung behält ihre aktive Route, bis du den Wechsel bestätigst.
+
+## Offline unterwegs
+
+Öffne die Tour und wähle **Offline sichern**. Lass die App geöffnet, bis **Offline bereit** erscheint. Das Paket enthält die Tour mit Höhenprofil und Wegpunkten sowie die Topokarte für rund 500 m auf jeder Seite der Route. Fotos, Ortssuche und Planer brauchen eine Verbindung. Du kannst den Download pausieren, fortsetzen oder das Paket entfernen.
+
+Im Menü unter **Offline-Karten** findest du die gespeicherten Touren. Ohne Netz zeigt die App bei einer aktiven, gesicherten Tour automatisch die Topokarte. Prüfe vor dem Aufbruch im Flugmodus, ob die Strecke und der gewünschte Kartenausschnitt verfügbar sind.
+
+## Aufzeichnen und GPX zuordnen
+
+1. Wähle in den Tourdetails **GPX für diese Tour aufzeichnen** oder tippe unten rechts auf die Aufnahmetaste. Ohne aktive Route startest du eine freie Aufzeichnung. Erlaube den genauen Standort beim Verwenden der App.
+2. Die aktive Route ist goldgelb, Luftlinien sind gestrichelt. Die pink gestrichelte Linie zeigt deine aufgezeichnete Spur. Im Hochformat siehst du die verbleibende Strecke, das nächste benannte Zwischenziel und bei vorhandenen Zeitangaben die geschätzte Ankunft. Über **Live-Route bearbeiten** kannst du unterwegs umplanen. Deine bisherige Spur bleibt erhalten.
+3. Beim Beenden schlägt die App die Tour vom Start der Aufzeichnung vor. Du kannst eine andere Tour wählen, eine Begehung ohne Track ergänzen oder eine neue Begehung anlegen. Eine neue Begehung entfernt die Tour aus **Geplant**. Prüfe Tour und Konto und bestätige die Zuordnung.
+4. Ohne Verbindung merkt die App die Übertragung für dasselbe Konto vor. Im Menü unter **GPX-Aufzeichnungen** kannst du den Status prüfen, die Übertragung erneut versuchen oder abbrechen. Bei geänderter Route oder bereits belegter Begehung wähle **Zuordnung prüfen**.
+
+Mit **GPX unzugeordnet speichern** bleibt der Track auf dem iPhone. Unter **GPX-Aufzeichnungen** kannst du ihn später einer Tour zuordnen oder mit **GPX teilen oder sichern** exportieren.
+
+**Live-Gruppe** zeigt aktuelle Positionen. Zum Senden während der Aufzeichnung wählst du eine Gruppe und bestätigst die Freigabe. Die GPX-Datei bleibt privat. Der Link zur Gruppenansicht enthält keine Koordinaten und erfordert eine Anmeldung. Auf dem Webserver muss das separat bereitgestellte Modul `wanderlive` installiert sein.
+
+## Fotos
+
+Öffne in den Tour- oder Ortsdetails **Fotos**. Bei einer Tour kannst du zwischen der Tour, ihren Wegpunkten und deinen Begehungen wechseln. Für ein bearbeitbares Album wähle **Fotos hinzufügen**.
+
+- **WanderNavi** durchsucht Fotos aus bearbeitbaren Touren und Orten. Bereits zugeordnete Fotos sind markiert. Du kannst vorhandene Fotos weiteren Alben zuordnen.
+- **iPhone** durchsucht die Fotos, die du der App freigibst. Du kannst einzelne Bilder auswählen und die Freigabe später ändern. Die Suche läuft auf dem Gerät. Erst nach deiner Bestätigung lädt die App JPEG-Kopien mit Aufnahmedatum hoch. Auch HEIC-Fotos lassen sich verwenden. Mit **Aufnahmeort mitsenden** entscheidest du, ob die Kopien GPS-Daten enthalten.
+
+Suche im Umkreis eines Orts oder Wegpunkts oder entlang der Tour. Du kannst 50 m, 250 m, 1 km oder 5 km wählen. Bilder ohne Aufnahmeort findest du unter **Alle Fotos**. Die Kartenebene **Fotos** zeigt Bilder mit bekannter Position.
+
+Prüfe vor der Bestätigung die angezeigte Sichtbarkeit. Wer das Album sehen kann, sieht auch die enthaltenen Fotos und ihre Aufnahmeorte. Fotos einer Begehung erscheinen ebenfalls in der Tourgalerie. Datum, Notizen und GPX der Begehung bleiben persönlich.
 
 ## App bauen
 
@@ -28,17 +71,9 @@ Für die App-Anmeldung muss der Server bei `/api/session` für anonyme Nutzer `a
 
 Der Server übergibt der App über `wandernavi://auth/complete` einen kurzlebigen Einmalcode. Die App prüft die Zuordnung zum laufenden Anmeldeversuch und löst den Code zusammen mit einem nur auf dem Gerät verfügbaren Prüfwert über `/api/auth/exchange` ein. Die App prüft anschließend die eigene Django-Sitzung über `/api/session` und speichert das Sitzungscookie im iOS-Schlüsselbund.
 
-## Unterwegs
+## Speicher und Kartenquellen
 
-- **Karte** startet auch ohne Server eine lokale Aufzeichnung. Genauen Standort beim Verwenden erlauben. Die App zeigt Strecke, Zeit, Anstieg und GPS-Genauigkeit an. Die geplante Route erscheint goldgelb mit dunkler Kontur, der GPX-Track als pink gestrichelte Linie. Die angezeigte Planrestzeit wird nach verbleibender Streckenlänge geschätzt. Die Freigabe ist standardmäßig aus.
-- **Touren** zeigt Suche, geplante Touren, Höhenprofil und Wegpunkte. „Offline sichern“ lädt einen Korridor von rund 500 m je Seite. App geöffnet lassen, bis „Offline bereit“ erscheint. Unter „Offline“ lassen sich Downloads fortsetzen und Pakete löschen. Die letzte gespeicherte Tour lässt sich auch im Flugmodus öffnen.
-- **Lupe** verwendet über die Web-App den vorhandenen Geo-Stack für Ortssuche, 28 OSM-Kategorien und eine Wanderroutenvorschau mit Valhalla. Dazu dienen `/api/geocode`, `/api/osm` und `/api/route`. Die Docker-Dienste bleiben intern. Markierungen setzen, Start und Ziel wählen, dann „Weg“ antippen. Gestrichelte Abschnitte sind Luftlinien. Die Vorschau speichert keine Tour.
-- **GPX** listet beendete Aufzeichnungen. Das Teilen-Menü speichert Dateien oder übergibt sie an andere Apps. Für das Tourenbuch eine Tour und eine bestehende Begehung ohne Track auswählen oder nach Bestätigung eine neue abgeschlossene Begehung anlegen. Dabei entfällt die zugehörige Planung. Eine Freigabe an die Gruppe umfasst keine GPX-Datei.
-- **Live-Gruppe** zeigt aktuelle Positionen. Zum Senden während der Aufzeichnung eine WanderNavi-Gruppe wählen und bestätigen. Der Link zur Gruppenansicht enthält keine Koordinaten und erfordert Anmeldung. Dafür muss auf dem Webserver das separat bereitgestellte Modul `wanderlive` installiert sein.
-
-### Speicher und Kartenquellen
-
-Die Online-Grundkarte stammt von Apple Karten. Die Offline-Grundkarte entspricht der PWA. Kartendaten © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright), SRTM. Darstellung [OpenTopoMap](https://opentopomap.org/about) unter [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Beim Laden erhält der jeweilige Anbieter die Kartenausschnitte. Pro Offline-Tour höchstens 1.200 Kacheln und 60 MiB, Zoom 12 bis maximal 15. Höchstens eine neue Anfrage je 500 ms. Vor größeren Rollouts die Nutzungsbedingungen des Anbieters prüfen.
+Online stehen Apple Karten und [OpenFreeMap](https://openfreemap.org/) mit [MapLibre](https://maplibre.org/) zur Wahl. Die Offline-Karte stammt von [OpenTopoMap](https://opentopomap.org/about) unter [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Kartendaten © [OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright), [OpenMapTiles](https://openmaptiles.org/) und SRTM. Beim Laden erhält der jeweilige Anbieter die Kartenausschnitte. Pro Offline-Tour höchstens 1.200 Kacheln und 60 MiB, Zoom 12 bis maximal 15. Höchstens eine neue Anfrage je 500 ms. Vor größeren Rollouts die Nutzungsbedingungen des Anbieters prüfen.
 
 Offline-Pakete enthalten Routendetails und Kartenbilder, getrennt nach Server und Konto. Die App verwendet Kacheln innerhalb desselben Kontos mehrfach. Offline kann sie geänderte Leserechte nicht nachprüfen. Beim Abmelden bleiben die Pakete auf dem iPhone. Lokale GPS-Aufzeichnungen sind geräteweit verfügbar, auch nach Kontowechsel. Track-Journale und Kartenpakete liegen im App-Speicher außerhalb des iCloud-Backups. Wichtige GPX-Dateien vor dem Entfernen der App exportieren. Nach einem erzwungenen App-Ende kann die Aufzeichnung nur manuell ab dem letzten gespeicherten Punkt fortgesetzt werden.
 
@@ -50,5 +85,7 @@ Vor der ersten Wanderung auf einem iPhone testen.
 
 1. Die Anmeldung einmal abbrechen, anschließend erneut starten und mit dem vorgesehenen zweiten Faktor abschließen. Eine Tour aus der PWA öffnen und offline laden. App im Flugmodus neu öffnen und Karte, Wegpunkte und Höhen prüfen.
 2. Aufzeichnen, Gerät mehrere Minuten sperren, weiterlaufen. Pausieren, Standort wechseln, fortsetzen und beenden. Im GPX-Export sollen zwei Abschnitte ohne Verbindung über die Pause stehen.
-3. GPX ins private Tourenbuch übertragen, in der Web-App prüfen. Abmelden und anderes Konto testen.
+3. Die GPX im Flugmodus zuordnen. Die Verbindung wiederherstellen und die Begehung in der Web-App prüfen. Abmelden und ein anderes Konto testen.
 4. Eine Gruppe freigeben. Mit einem Mitglied, einem fremden Konto und ohne Anmeldung vergleichen. Pause, Widerruf, Entzug der Gruppe und Netzverlust prüfen. Standortfreigabe erfordert Netz und ist kein Notrufsystem.
+5. Einen Ort suchen, im Planer öffnen und eine Tour speichern. Während einer Aufzeichnung eine andere Tour ansehen und prüfen, ob die aktive Route bis zur Bestätigung erhalten bleibt.
+6. Nur einzelne iPhone-Fotos freigeben. Ein HEIC-Foto entlang der Tour suchen und die Auswahl abbrechen. Danach den Upload mit und ohne GPS-Daten in einem privaten Album prüfen.

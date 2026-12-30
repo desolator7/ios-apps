@@ -34,6 +34,47 @@ private struct LoginTicket: Codable {
         Self.clear()
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw WanderError.keychain }
     }
+
+    // Let Foundation restore the host-only and HttpOnly attributes as on the original response.
+    func cookie(for config: ServerConfiguration, sessionOnly: Bool = false) -> HTTPCookie? {
+        guard origin == config.origin, expiry > Date(), !value.isEmpty,
+              value.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else { return nil }
+        var header = "sessionid=\(value); Path=/; Secure; HttpOnly; SameSite=Lax"
+        if !sessionOnly {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
+            formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+            header += "; Expires=" + formatter.string(from: expiry)
+        }
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: origin)
+        guard let cookie = cookies.first, cookie.isHTTPOnly, cookie.isSecure,
+              cookie.domain == origin.host, cookie.path == "/", cookie.value == value,
+              (sessionOnly ? cookie.expiresDate == nil : config.djangoCookie(in: cookies) != nil) else { return nil }
+        return cookie
+    }
+}
+
+// Each planner belongs to a single native connection, even if the same user signs in again.
+@MainActor
+final class PlannerLogin {
+    let origin: URL
+    let userID: Int
+    let cookie: HTTPCookie
+    private(set) var valid = true
+    var onInvalidation: (() -> Void)?
+
+    fileprivate init(origin: URL, userID: Int, cookie: HTTPCookie) {
+        self.origin = origin
+        self.userID = userID
+        self.cookie = cookie
+    }
+
+    fileprivate func invalidate() {
+        valid = false
+        onInvalidation?()
+        onInvalidation = nil
+    }
 }
 
 private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
@@ -54,11 +95,7 @@ private final class Connection {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
-        if let ticket, ticket.origin == config.origin, ticket.expiry > Date(),
-           let host = config.origin.host,
-           let saved = HTTPCookie(properties: [.name: "sessionid", .value: ticket.value,
-                                               .path: "/", .domain: host, .expires: ticket.expiry,
-                                               .secure: "TRUE"]) {
+        if let saved = ticket?.cookie(for: config) {
             configuration.httpCookieStorage?.setCookie(saved)
         }
         session = URLSession(configuration: configuration, delegate: BlockRedirects(), delegateQueue: nil)
@@ -66,26 +103,30 @@ private final class Connection {
 
     deinit { session.invalidateAndCancel() }
 
-    func saveTicket(userID: Int) throws {
+    func ticket(userID: Int) throws -> LoginTicket {
         guard let cookies = session.configuration.httpCookieStorage?.cookies(for: config.origin),
               let cookie = config.djangoCookie(in: cookies),
               let expiry = cookie.expiresDate else { throw WanderError.authentication }
-        try LoginTicket(origin: config.origin, userID: userID, value: cookie.value, expiry: expiry).store()
+        return LoginTicket(origin: config.origin, userID: userID, value: cookie.value, expiry: expiry)
     }
 
     private struct Failure: Decodable { let error: String }
 
-    func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+    func data(_ request: URLRequest) async throws -> Data {
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw WanderError.invalidResponse }
         if (300...399).contains(http.statusCode) { throw WanderError.redirect }
         if http.statusCode == 401, request.url?.path != "/api/login" { throw WanderError.authentication }
-        let decoder = JSONDecoder()
         guard (200...299).contains(http.statusCode) else {
-            let text = try? decoder.decode(Failure.self, from: data).error
+            let text = try? JSONDecoder().decode(Failure.self, from: data).error
             throw WanderError.message(text ?? "Serverfehler (\(http.statusCode)).")
         }
-        do { return try decoder.decode(T.self, from: data) }
+        return data
+    }
+
+    func send<T: Decodable>(_ request: URLRequest) async throws -> T {
+        let bytes = try await data(request)
+        do { return try JSONDecoder().decode(T.self, from: bytes) }
         catch { throw WanderError.invalidResponse }
     }
 }
@@ -103,7 +144,12 @@ final class WanderServer: ObservableObject {
     var signedIn: Bool { session?.user != nil }
     var groups: [WanderGroup] { session?.groups ?? [] }
 
-    private var connection: Connection?
+    private weak var planner: PlannerLogin?
+    private var connection: Connection? {
+        willSet {
+            if connection !== newValue { planner?.invalidate() }
+        }
+    }
     private static let preferenceKey = "WanderNavi.Server"
     private struct Settings: Codable { let origin: URL; let userID: Int? }
     private struct Acknowledgment: Decodable { let ok: Bool }
@@ -146,8 +192,12 @@ final class WanderServer: ObservableObject {
 
     // Never let an old request populate another account's tour list or offline store.
     private func send<T: Decodable>(_ request: URLRequest, on client: Connection) async throws -> T {
+        try await checked(on: client) { try await client.send(request) }
+    }
+
+    private func checked<T>(on client: Connection, operation: () async throws -> T) async throws -> T {
         do {
-            let response: T = try await client.send(request)
+            let response = try await operation()
             guard connection === client else { throw CancellationError() }
             return response
         } catch WanderError.authentication {
@@ -164,9 +214,9 @@ final class WanderServer: ObservableObject {
         tours = []
     }
 
-    func refresh() async throws {
-        guard let client = connection else { throw WanderError.origin }
+    private func refreshSession(on client: Connection) async throws -> WanderSession {
         let info: WanderSession = try await send(client.config.request("/api/session"), on: client)
+        guard client === connection else { throw CancellationError() }
         if info.user?.id != userID {
             // Keep the last offline scope until explicit logout or successful reauthentication.
             expire(client)
@@ -174,6 +224,26 @@ final class WanderServer: ObservableObject {
             throw WanderError.authentication
         }
         session = info
+        return info
+    }
+
+    func plannerLogin() async throws -> PlannerLogin {
+        guard let client = connection, let userID, signedIn else { throw WanderError.authentication }
+        _ = try await refreshSession(on: client)
+        try Task.checkCancellation()
+        guard client === connection, userID == session?.user?.id,
+              let cookie = try client.ticket(userID: userID).cookie(for: client.config, sessionOnly: true)
+        else { throw WanderError.authentication }
+        planner?.invalidate()
+        let login = PlannerLogin(origin: client.config.origin, userID: userID, cookie: cookie)
+        planner = login
+        return login
+    }
+
+    func refresh() async throws {
+        guard let client = connection else { throw WanderError.origin }
+        let info = try await refreshSession(on: client)
+        guard client === connection else { throw CancellationError() }
         guard info.user != nil || info.publicRead == true else { tours = []; return }
         let result: [Tour] = try await send(client.config.request("/api/tours"), on: client)
         tours = result
@@ -206,14 +276,18 @@ final class WanderServer: ObservableObject {
         return try await send(client.config.request(path, body: body, csrf: session.csrf), on: client)
     }
 
-    func upload(gpx: Data, to tour: Tour, date: Date, visitID: Int? = nil) async throws -> Tour {
-        guard let client = connection, let session, session.user != nil, session.user?.id == userID
+    func upload(gpx: Data, recordingID: UUID, assignment: RecordingUpload) async throws {
+        guard let client = connection, let session, session.user != nil, session.user?.id == userID,
+              scope == assignment.target.scope
         else { throw WanderError.authentication }
-        let request = try client.config.upload(gpx: gpx, to: tour, date: date, visitID: visitID, csrf: session.csrf)
+        guard session.recordingUpload == true else {
+            throw WanderError.message("Für die sichere GPX-Übertragung ist ein Serverupdate nötig.")
+        }
+        let request = try client.config.upload(gpx: gpx, recordingID: recordingID,
+                                               assignment: assignment, csrf: session.csrf)
         let updated: Tour = try await send(request, on: client)
-        guard updated.id == tour.id, updated.isDetail else { throw WanderError.invalidResponse }
+        guard updated.id == assignment.target.id, updated.isDetail else { throw WanderError.invalidResponse }
         if let i = tours.firstIndex(where: { $0.id == updated.id }) { tours[i] = updated }
-        return updated
     }
 
     func login(username: String, password: String) async throws {
@@ -258,7 +332,7 @@ final class WanderServer: ObservableObject {
             if let message = info.loginError, !message.isEmpty { throw WanderError.message(message) }
             throw WanderError.authentication
         }
-        try client.saveTicket(userID: user.id)
+        try client.ticket(userID: user.id).store()
         previous.session.invalidateAndCancel()
         connection = client
         tours = []
@@ -293,5 +367,15 @@ final class WanderServer: ObservableObject {
         } catch {
             throw WanderError.message("Auf dem iPhone abgemeldet. Die Abmeldung auf dem Server konnte nicht bestätigt werden.")
         }
+    }
+
+    func photoRequest(_ path: String, body: Data? = nil, contentType: String = "application/json") async throws -> Data {
+        guard let client = connection, let session,
+              (session.user != nil && session.user?.id == userID) ||
+              (body == nil && userID == nil && session.publicRead == true)
+        else { throw WanderError.authentication }
+        var request = try client.config.request(path, body: body, csrf: session.csrf, contentType: contentType)
+        if body == nil { request.setValue("*/*", forHTTPHeaderField: "Accept") }
+        return try await checked(on: client) { try await client.data(request) }
     }
 }
