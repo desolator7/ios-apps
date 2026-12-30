@@ -50,6 +50,7 @@ struct TrailMap: UIViewRepresentable {
             }
         }
         if recording?.id != state.recordingID || state.count != recording?.pointCount {
+            if let old = state.estimate { map.removeOverlay(old); state.estimate = nil }
             if let old = state.track { map.removeOverlay(old) }
             let newTrack = recording?.id != state.recordingID
             state.recordingID = recording?.id
@@ -58,6 +59,8 @@ struct TrailMap: UIViewRepresentable {
             if let recording {
                 if newTrack { state.follow = !archived }
                 let lines = recording.segments.map { $0.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) } }
+                let estimates = recording.gaps.map { $0.line.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) } }
+                state.estimate = state.draw(estimates, on: map, estimated: true)
                 state.track = state.draw(lines, on: map)
                 if let last = lines.last?.last {
                     state.dot.coordinate = last
@@ -88,17 +91,18 @@ struct TrailMap: UIViewRepresentable {
         var route: MKMultiPolyline?
         var routeOutline: MKMultiPolyline?
         var track: MKMultiPolyline?
+        var estimate: MKMultiPolyline?
         var pins = [MKPointAnnotation]()
         let dot = MKPointAnnotation()
         var hasDot = false
         var centerRequest = 0
         var follow = true
 
-        func draw(_ paths: [[CLLocationCoordinate2D]], on map: MKMapView, planned: Bool = false) -> MKMultiPolyline? {
+        func draw(_ paths: [[CLLocationCoordinate2D]], on map: MKMapView, planned: Bool = false, estimated: Bool = false) -> MKMultiPolyline? {
             let lines = paths.filter { $0.count > 1 }.map { MKPolyline(coordinates: $0, count: $0.count) }
             guard !lines.isEmpty else { return nil }
             let group = MKMultiPolyline(lines)
-            group.title = planned ? "Route" : "GPX"
+            group.title = planned ? "Route" : (estimated ? "Estimate" : "GPX")
             if planned {
                 let outline = MKMultiPolyline(lines)
                 routeOutline = outline
@@ -122,10 +126,11 @@ struct TrailMap: UIViewRepresentable {
         }
 
         func overview(_ map: MKMapView) {
-            guard let box = (route ?? track)?.boundingMapRect else {
+            guard var box = (route ?? track ?? estimate)?.boundingMapRect else {
                 if CLLocationCoordinate2DIsValid(dot.coordinate), recordingID != nil { center(map, zoom: true) }
                 return
             }
+            if let estimate { box = box.union(estimate.boundingMapRect) }
             map.setVisibleMapRect(box.insetBy(dx: -200, dy: -200),
                                   edgePadding: .init(top: 60, left: 36, bottom: 60, right: 36), animated: false)
         }
@@ -165,7 +170,7 @@ struct TrailMap: UIViewRepresentable {
                 renderer.strokeColor = UIColor(WanderTheme.gold)
                 renderer.lineWidth = 5
             } else {
-                renderer.strokeColor = UIColor(WanderTheme.track)
+                renderer.strokeColor = UIColor(lines.title == "Estimate" ? WanderTheme.warning : WanderTheme.track)
                 renderer.lineWidth = 4
                 renderer.lineDashPattern = [8, 8]
             }

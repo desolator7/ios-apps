@@ -23,6 +23,60 @@ final class RecordingTests: XCTestCase {
         return store
     }
 
+    func testRoutedRestartSurvivesJournalReplayAndArchive() throws {
+        let store = try makeStore()
+        var item = try store.start(at: epoch, scope: "server#42")
+        try store.append(point(1), to: &item)
+        var resumed = try XCTUnwrap(store.recover())
+        XCTAssertEqual(resumed.originScope, "server#42")
+        try store.resume(&resumed, at: epoch.addingTimeInterval(10))
+        var again = try XCTUnwrap(store.recover())
+        try store.resume(&again, at: epoch.addingTimeInterval(12))
+        try store.append(point(11, lat: 51.01), to: &again)
+        try store.append(point(13, lat: 51.001), to: &again)
+        let gap = try XCTUnwrap(again.gaps.first)
+        XCTAssertEqual(gap.index, 1)
+        XCTAssertEqual(gap.request(activity: "bike")["activity"] as? String, "bike")
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("shared/recovery.json"))
+        let response = try JSONDecoder().decode(RecordingGap.Response.self, from: data)
+        let routed = try XCTUnwrap(gap.routed(response))
+        XCTAssertTrue(routed.metres > gap.metres)
+        try store.route(routed, in: &again)
+        XCTAssertEqual(try store.recover()?.gaps, [routed])
+        let summary = try XCTUnwrap(store.finish(again, at: epoch.addingTimeInterval(15)))
+        XCTAssertTrue(summary.canUpload)
+        let loaded = try store.load(summary)
+        XCTAssertEqual(loaded.gaps, [routed])
+        XCTAssertEqual(loaded.pointCount, 2)
+        XCTAssertEqual(loaded.distance, 0)
+        XCTAssertEqual(loaded.totalDistance, routed.metres)
+        XCTAssertTrue(String(decoding: loaded.gpx(), as: UTF8.self).contains("geschätzt · Valhalla"))
+    }
+
+    func testManualPauseAndLossOfSignalNeverCreateEstimates() throws {
+        let store = try makeStore()
+        var item = try store.start(at: epoch)
+        try store.append(point(1), to: &item)
+        try store.pause(&item, at: epoch.addingTimeInterval(3))
+        var resumed = try XCTUnwrap(store.recover())
+        try store.resume(&resumed, at: epoch.addingTimeInterval(10))
+        try store.append(point(11, lat: 52), to: &resumed)
+        try store.append(point(200, lat: 53), to: &resumed)
+        XCTAssertTrue(resumed.gaps.isEmpty)
+        XCTAssertEqual(try store.recover()?.gaps, [])
+        XCTAssertEqual(resumed.segments.count, 3)
+    }
+
+    func testInvalidRouteKeepsStraightConnection() {
+        let gap = RecordingGap(index: 1, start: point(1), end: point(9, lat: 51.001))
+        XCTAssertNil(gap.routed(.init(segments: [])))
+        XCTAssertNil(gap.routed(.init(segments: [.init(mode: "straight", points: gap.line)])))
+        XCTAssertNil(gap.routed(.init(segments: [.init(mode: "snap", points: gap.line.reversed())])))
+        XCTAssertEqual(gap.source, "Luftlinie")
+    }
+
     func testPauseAndSignalGapsDontBridgeDistanceOrElevation() {
         var item = Recording(startedAt: epoch)
         item.append(point(0, altitude: 10))
@@ -97,8 +151,10 @@ final class RecordingTests: XCTestCase {
         XCTAssertTrue(XMLParser(data: data).parse())
         let xml = String(decoding: data, as: UTF8.self)
         XCTAssertTrue(xml.contains("creator=\"WanderNavi iOS\""))
-        XCTAssertEqual(xml.components(separatedBy: "<trkseg>").count - 1, 2)
-        XCTAssertEqual(xml.components(separatedBy: "<trkpt ").count - 1, 4)
+        XCTAssertEqual(xml.components(separatedBy: "<trkseg>").count - 1, 3)
+        XCTAssertEqual(xml.components(separatedBy: "<trkpt ").count - 1, 6)
+        XCTAssertTrue(xml.contains("geschätzt · Luftlinie"))
+        XCTAssertEqual(xml.components(separatedBy: "<time>").count - 1, 4)
         XCTAssertTrue(xml.contains("lat=\"51.0010000\" lon=\"10.0000000\""))
         XCTAssertTrue(xml.contains("<ele>121.5000000</ele><time>2026-01-01T00:00:01.000Z</time>"))
 

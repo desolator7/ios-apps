@@ -11,7 +11,7 @@ struct ArchiveView: View {
                     NavigationLink { TrackDetails(summary: recording) } label: {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(recording.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.headline)
-                            Metrics(distance: recording.distance, seconds: recording.duration(at: .now), ascent: recording.ascent)
+                            Metrics(distance: recording.totalDistance, seconds: recording.duration(at: .now), ascent: recording.ascent)
                             RecordingStatus(item: recording)
                         }
                     }
@@ -61,8 +61,11 @@ private struct TrackDetails: View {
             if let track {
                 TrailMap(tour: nil, recording: track, tiles: nil, centerRequest: 0, archived: true)
                     .frame(height: 270).listRowInsets(EdgeInsets()).wanderRow()
-                Metrics(distance: track.distance, seconds: track.duration(at: .now), ascent: track.ascent)
+                Metrics(distance: track.totalDistance, seconds: track.duration(at: .now), ascent: track.ascent)
                     .wanderRow()
+                if let estimate = track.gapDescription {
+                    Text(estimate).font(.caption).foregroundStyle(WanderTheme.warning).wanderRow()
+                }
                 LabeledContent("GPS-Punkte", value: String(track.pointCount)).wanderRow()
                 LabeledContent("Abschnitte", value: String(track.segments.count)).wanderRow()
             }

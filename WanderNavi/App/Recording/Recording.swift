@@ -12,6 +12,7 @@ struct RecordingTour: Codable, Hashable {
     let revision: Int
     let name: String
     let visits: [Visit]
+    let activity: String?
 
     init?(_ tour: Tour, scope: String?) {
         guard let scope, !scope.hasSuffix("#guest"), tour.id > 0, tour.revision > 0 else { return nil }
@@ -19,6 +20,7 @@ struct RecordingTour: Codable, Hashable {
         id = tour.id
         revision = tour.revision
         name = tour.name
+        activity = tour.activity
         visits = tour.visits.filter { $0.track == nil }.map { Visit(id: $0.id, date: $0.date) }
     }
 }
@@ -67,11 +69,82 @@ struct TrackPoint: Hashable, Codable {
     }
 }
 
+/// Estimated geometry is never mixed with measured fixes or their timestamps.
+struct RecordingGap: Codable, Hashable {
+    struct Response: Decodable {
+        struct Segment: Decodable {
+            let mode: String
+            let points: [RoutePoint]
+        }
+        let segments: [Segment]
+    }
+
+    let index: Int
+    let start: TrackPoint
+    let end: TrackPoint
+    private(set) var road: [RoutePoint]?
+    private(set) var metres: Double
+
+    init(index: Int, start: TrackPoint, end: TrackPoint) {
+        self.index = index
+        self.start = start
+        self.end = end
+        metres = start.distance(to: end)
+    }
+
+    var source: String { road == nil ? "Luftlinie" : "Valhalla" }
+    var line: [RoutePoint] {
+        [RoutePoint(latitude: start.latitude, longitude: start.longitude)] + (road ?? []) +
+        [RoutePoint(latitude: end.latitude, longitude: end.longitude)]
+    }
+
+    func request(activity: String?) -> [String: Any] {
+        let stops: [[String: Any]] = [start, end].map {
+            ["lat": $0.latitude, "lon": $0.longitude, "mode": "snap", "role": "via"]
+        }
+        return ["waypoints": stops, "activity": activity ?? "hike"]
+    }
+
+    func routed(_ result: Response) -> Self? {
+        guard result.segments.count == 1, let route = result.segments.first,
+              route.mode == "snap", route.points.count >= 2 else { return nil }
+        let path = route.points.map {
+            TrackPoint(latitude: $0.latitude, longitude: $0.longitude, altitude: nil, time: start.time)
+        }
+        guard path[0].distance(to: start) < 2, path[path.count - 1].distance(to: end) < 2 else { return nil }
+        var copy = self
+        copy.road = Array(route.points.dropFirst().dropLast())
+        let chain = [start] + Array(path.dropFirst().dropLast()) + [end]
+        copy.metres = zip(chain, chain.dropFirst()).reduce(0.0) { $0 + $1.0.distance(to: $1.1) }
+        return copy
+    }
+
+    var summary: Self {
+        var copy = self
+        if road != nil { copy.road = [] }
+        return copy
+    }
+}
+
 struct Recording: Identifiable, Hashable, Codable {
     let id: UUID
     let startedAt: Date
     var startedTour: RecordingTour?
     var startedDay: String?
+    var originScope: String?
+    private(set) var interrupted: Bool?
+    private var estimates: [RecordingGap]?
+    var gaps: [RecordingGap] { estimates ?? [] }
+    var totalDistance: Double { distance + gaps.reduce(0) { $0 + $1.metres } }
+    var gapDescription: String? {
+        guard !gaps.isEmpty else { return nil }
+        let sources = Set(gaps.map(\.source)).sorted().joined(separator: " und ")
+        return "Geschätzte Strecke mit " + sources
+    }
+    mutating func replaceGap(_ gap: RecordingGap) {
+        guard let i = gaps.firstIndex(where: { $0.index == gap.index && $0.start == gap.start && $0.end == gap.end }) else { return }
+        estimates?[i] = gap
+    }
     var upload: RecordingUpload?
     private(set) var endedAt: Date?
     private(set) var points: [TrackPoint] = []
@@ -98,7 +171,7 @@ struct Recording: Identifiable, Hashable, Codable {
     }
 
     var canUpload: Bool {
-        zip(segmentStarts, segmentStarts.dropFirst() + [pointCount]).contains { pair in pair.1 - pair.0 >= 2 }
+        !gaps.isEmpty || zip(segmentStarts, segmentStarts.dropFirst() + [pointCount]).contains { pair in pair.1 - pair.0 >= 2 }
     }
 
     var day: String { startedDay ?? RecordingUpload.localDay(startedAt) }
@@ -132,6 +205,10 @@ struct Recording: Identifiable, Hashable, Codable {
 
     mutating func append(_ point: TrackPoint) {
         guard accepts(point) else { return }
+        if interrupted == true, let previous = points.last, previous.distance(to: point) > 0 {
+            estimates = gaps + [RecordingGap(index: pointCount, start: previous, end: point)]
+        }
+        interrupted = nil
         // Keep GPX segments and distance independent across pauses and GPS outages.
         if let last = points.last, !needsSegment,
            point.time.timeIntervalSince(last.time) <= 120 {
@@ -155,13 +232,17 @@ struct Recording: Identifiable, Hashable, Codable {
     }
 
     mutating func pause(at date: Date) {
+        interrupted = nil
         elapsed = duration(at: date)
         runningSince = nil
     }
 
     mutating func recover() {
         // After a crash we only know that recording ran until the last durable fix.
+        guard runningSince != nil else { return }
+        let bridge = interrupted == true || (!needsSegment && !points.isEmpty)
         pause(at: points.last?.time ?? startedAt)
+        if bridge { interrupted = true }
     }
 
     mutating func resume(at date: Date) {
@@ -180,6 +261,7 @@ struct Recording: Identifiable, Hashable, Codable {
     var summary: Recording {
         var copy = self
         copy.points = []
+        copy.estimates = estimates?.map(\.summary)
         return copy
     }
 
@@ -190,6 +272,10 @@ struct Recording: Identifiable, Hashable, Codable {
               segmentStarts == journal.segmentStarts else { throw CocoaError(.fileReadCorruptFile) }
         var copy = self
         copy.points = journal.points
+        if estimates != nil {
+            guard estimates == journal.estimates?.map(\.summary) else { throw CocoaError(.fileReadCorruptFile) }
+            copy.estimates = journal.estimates
+        }
         return copy
     }
 
@@ -206,7 +292,16 @@ struct Recording: Identifiable, Hashable, Codable {
         <trk><name>WanderNavi \(timestamp.string(from: startedAt))</name>
 
         """
-        for segment in segments where !segment.isEmpty {
+        let bridges = Dictionary(uniqueKeysWithValues: gaps.map { ($0.index, $0) })
+        for (index, segment) in zip(segmentStarts, segments) where !segment.isEmpty {
+            if let gap = bridges[index] {
+                xml += "<trkseg>\n"
+                for point in gap.line {
+                    xml += "<trkpt lat=\"\(decimal(point.latitude))\" lon=\"\(decimal(point.longitude))\">"
+                    xml += "<src>WanderNavi · geschätzt · \(gap.source)</src></trkpt>\n"
+                }
+                xml += "</trkseg>\n"
+            }
             xml += "<trkseg>\n"
             for point in segment {
                 xml += "<trkpt lat=\"\(decimal(point.latitude))\" lon=\"\(decimal(point.longitude))\">"

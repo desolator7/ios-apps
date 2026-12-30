@@ -6,6 +6,8 @@ struct RecordingStore {
     private enum Event: Codable {
         case start(UUID, Date)
         case context(String, RecordingTour?)
+        case origin(String)
+        case route(RecordingGap)
         case pause(Date)
         case resume(Date)
         case point(TrackPoint)
@@ -59,15 +61,17 @@ struct RecordingStore {
         return data
     }
 
-    func start(at date: Date, tour: RecordingTour? = nil) throws -> Recording {
+    func start(at date: Date, tour: RecordingTour? = nil, scope: String? = nil) throws -> Recording {
         guard !files.fileExists(atPath: journal(active).path) else { throw CocoaError(.fileWriteFileExists) }
         var item = Recording(startedAt: date)
         let day = RecordingUpload.localDay(date)
         item.startedTour = tour
+        item.originScope = scope
         item.startedDay = day
         try files.createDirectory(at: active, withIntermediateDirectories: true)
         var data = try line(.start(item.id, date))
         data.append(try line(.context(day, tour)))
+        if let scope { data.append(try line(.origin(scope))) }
         #if os(iOS)
         try data.write(to: journal(active), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -93,6 +97,14 @@ struct RecordingStore {
         guard item.accepts(point) else { return }
         try persist(.point(point))
         item.append(point)
+    }
+
+    func route(_ gap: RecordingGap, in item: inout Recording) throws {
+        guard gap.road != nil, item.gaps.contains(where: {
+            $0.index == gap.index && $0.start == gap.start && $0.end == gap.end
+        }) else { return }
+        try persist(.route(gap))
+        item.replaceGap(gap)
     }
 
     func pause(_ item: inout Recording, at date: Date) throws {
@@ -132,6 +144,8 @@ struct RecordingStore {
             case let .context(day, tour):
                 item.startedDay = day
                 item.startedTour = tour
+            case let .origin(scope): item.originScope = scope
+            case let .route(gap): item.replaceGap(gap)
             case let .pause(date): item.pause(at: date)
             case let .resume(date): item.resume(at: date)
             case let .point(point): item.append(point)

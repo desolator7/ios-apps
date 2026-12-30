@@ -26,7 +26,13 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     private var connectionMonitor: NWPathMonitor?
     private var delayedRetry: Task<Void, Never>?
 
-    override init() {
+    private weak var routingServer: WanderServer?
+    private var routingTask: Task<Void, Never>?
+    @Published private(set) var routing = false
+    @Published private(set) var closing = false
+
+    init(server: WanderServer) {
+        routingServer = server
         super.init()
         manager.delegate = self
         manager.activityType = .fitness
@@ -57,7 +63,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     func resume() {
-        guard current != nil, !isRecording else { return }
+        guard current != nil, !isRecording, !closing else { return }
         requestLocation()
     }
 
@@ -76,7 +82,7 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 if current != nil {
                     try store.resume(&current!, at: Date())
                 } else {
-                    current = try store.start(at: Date(), tour: startTour)
+                    current = try store.start(at: Date(), tour: startTour, scope: routingServer?.scope)
                     startTour = nil
                 }
                 message = nil
@@ -112,9 +118,35 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
         }
     }
 
+    private func route(_ gap: RecordingGap, for item: Recording) {
+        guard let server = routingServer, server.signedIn,
+              (item.originScope ?? item.startedTour?.scope) == server.scope else { return }
+        routing = true
+        routingTask = Task {
+            defer { routing = false; routingTask = nil }
+            guard current?.id == item.id, server.scope == (item.originScope ?? item.startedTour?.scope) else { return }
+            // The straight connection is already durable, including during network failures.
+            guard let result: RecordingGap.Response = try? await server.post(
+                "/api/route", data: gap.request(activity: item.startedTour?.activity)
+            ), let route = gap.routed(result), current?.id == item.id else { return }
+            do { try store.route(route, in: &current!) }
+            catch { message = "Die Route konnte nicht gespeichert werden. Die Luftlinie bleibt erhalten." }
+        }
+    }
+
     func finish(navigation: Bool) {
+        guard !closing else { return }
         waitingForPermission = false
         pause()
+        if let routingTask {
+            closing = true
+            Task {
+                await routingTask.value
+                closing = false
+                finish(navigation: navigation)
+            }
+            return
+        }
         guard let current else { return }
         do {
             if let completed = try store.finish(current, at: Date()) {
@@ -296,7 +328,11 @@ final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationMana
             guard current?.isFresh(point, at: now, after: location?.timestamp) == true else { continue }
             do {
                 if manager.distanceFilter != kCLDistanceFilterNone || current?.shouldSample(point) == true {
+                    let interrupted = current?.interrupted == true
                     try store.append(point, to: &current!)
+                    if interrupted, let item = current, let gap = item.gaps.last, gap.end == point {
+                        route(gap, for: item)
+                    }
                 }
                 location = fix
             } catch {

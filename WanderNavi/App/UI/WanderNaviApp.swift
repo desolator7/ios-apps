@@ -90,7 +90,7 @@ struct WanderNaviApp: App {
         segments.setTitleTextAttributes([.foregroundColor: UIColor(WanderTheme.text)], for: .normal)
         segments.setTitleTextAttributes([.foregroundColor: UIColor(WanderTheme.night)], for: .selected)
         let api = WanderServer()
-        let gps = Recorder()
+        let gps = Recorder(server: api)
         _server = StateObject(wrappedValue: api)
         _recorder = StateObject(wrappedValue: gps)
         _live = StateObject(wrappedValue: LiveSharing(recorder: gps, server: api))
@@ -682,6 +682,13 @@ struct Dashboard: View {
 
     private func recorderBar(_ recording: Recording) -> some View {
         VStack(spacing: 5) {
+            if recorder.routing {
+                Text("Valhalla berechnet die Lücke …").font(.caption)
+            } else if recording.interrupted == true {
+                Text(recorder.isRecording ? "Warte auf den ersten neuen Standort …" : "Mit „Weiter“ wird die Lücke geschätzt.").font(.caption)
+            } else if let estimate = recording.gapDescription {
+                Text(estimate).font(.caption).foregroundStyle(WanderTheme.warning)
+            }
             if model.planner == nil, vertical != .compact, let route = model.active, route.hasNavigableRoute {
                 HStack {
                     Button(route.name) { open(route) }.font(.subheadline.bold()).lineLimit(1)
@@ -713,7 +720,7 @@ struct Dashboard: View {
             HStack(spacing: 12) {
                 TimelineView(.periodic(from: .now, by: 1)) { tick in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(Units.time(recording.duration(at: tick.date))) · \(Units.km(recording.distance)) · ↗ \(Int(recording.ascent)) m")
+                        Text("\(Units.time(recording.duration(at: tick.date))) · \(Units.km(recording.totalDistance)) · ↗ \(Int(recording.ascent)) m")
                             .font(.subheadline.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
                         HStack {
                             if !recorder.isRecording { Text("Pausiert").foregroundStyle(WanderTheme.warning) }
@@ -738,7 +745,7 @@ struct Dashboard: View {
                         Button("Beenden") { recorder.finish(navigation: navigation) }
                     } message: { Text("Die Live-Freigabe endet. Danach kannst du die GPX zuordnen, unzugeordnet speichern oder verwerfen.") }
             }.labelStyle(.iconOnly)
-        }.padding(.horizontal, 12).padding(.vertical, 6).wanderPanel()
+        }.disabled(recorder.closing).padding(.horizontal, 12).padding(.vertical, 6).wanderPanel()
     }
 
     private func configureCourse() {

@@ -367,6 +367,14 @@ private final class MapInk: UIView {
         }
         if settings.track, let track = data.recording {
             let path = UIBezierPath()
+            for gap in track.gaps {
+                let estimate = UIBezierPath()
+                for (i,p) in gap.line.enumerated() {
+                    let point = project(p.latitude, p.longitude)
+                    if i == 0 { estimate.move(to: point) } else { estimate.addLine(to: point) }
+                }
+                stroke(estimate, UIColor(WanderTheme.warning), width: 4, dashed: true)
+            }
             for line in track.segments {
                 for (i,p) in line.enumerated() {
                     let point = project(p.latitude, p.longitude)
