@@ -448,7 +448,7 @@ struct Dashboard: View {
                 } label: {
                     Image(systemName: "record.circle.fill").font(.title2).foregroundStyle(WanderTheme.night)
                         .frame(width: 46, height: 46).background(WanderTheme.gold, in: Circle())
-                }.accessibilityLabel("GPX-Aufzeichnung starten").disabled(model.loading != nil)
+                }.accessibilityLabel("GPX-Aufzeichnung starten").disabled(model.loading != nil || model.selected?.isDetail == false)
             }
         }.font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65)
             .padding(.horizontal, 8).padding(.vertical, 5).background(WanderTheme.bar)

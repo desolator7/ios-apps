@@ -22,7 +22,23 @@ struct ExplorerMap: UIViewRepresentable {
 }
 
 /// Both engines show north-up Mercator maps. Only the active engine owns a map view.
-final class MapSurface: UIView, MKMapViewDelegate, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate {
+    // Separate delegates because MapKit and MapLibre share Objective-C selectors.
+    @MainActor private final class AppleDelegate: NSObject, MKMapViewDelegate {
+        weak var owner: MapSurface?
+
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { owner?.redraw() }
+        func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
+            owner?.redraw()
+            owner?.report()
+        }
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
+            return MKOverlayRenderer(overlay: overlay)
+        }
+    }
+
+    private let appleDelegate = AppleDelegate()
     private var apple: MKMapView?
     private var free: MLNMapView?
     private let ink = MapInk()
@@ -110,7 +126,8 @@ final class MapSurface: UIView, MKMapViewDelegate, MLNMapViewDelegate, UIGesture
                 map.isPitchEnabled = false
                 map.isRotateEnabled = false
                 map.showsScale = true
-                map.delegate = self
+                appleDelegate.owner = self
+                map.delegate = appleDelegate
                 insertSubview(map, belowSubview: ink)
                 applied = -1
             }
@@ -194,12 +211,6 @@ final class MapSurface: UIView, MKMapViewDelegate, MLNMapViewDelegate, UIGesture
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.075, execute: work)
     }
 
-    func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) { redraw() }
-    func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) { redraw(); report() }
-    func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
-        if let tiles = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tiles) }
-        return MKOverlayRenderer(overlay: overlay)
-    }
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         // OpenMapTiles uses name:de and name_de. Keep road shields and numbers intact.
         for case let layer as MLNSymbolStyleLayer in style.layers {
@@ -364,12 +375,14 @@ private final class MapInk: UIView {
             }
         }
         if settings.route, let tour = data.active {
-            let stops = tour.waypoints.filter { $0.role != "shape" }
-            for (i,stop) in stops.enumerated() {
-                let isGoal = i == stops.count - 1
-                let tint = i == 0 ? WanderTheme.mapStart : (isGoal ? WanderTheme.mapGoal : WanderTheme.waypoint)
-                badge(project(stop.latitude,stop.longitude), i == 0 ? "figure.hiking" : (isGoal ? "flag.fill" : "mappin"),
-                      UIColor(tint), label: zoom >= 14 ? stop.name : nil, item: .waypoint(stop.id))
+            let stops = tour.waypoints.filter { $0.role == "via" }
+            for stop in tour.waypoints where stop.role != "shape" {
+                let isStart = stop.id == stops.first?.id
+                let isGoal = stop.id == stops.last?.id
+                let tint = isStart ? WanderTheme.mapStart : (isGoal ? WanderTheme.mapGoal : WanderTheme.waypoint)
+                let icon = stop.role == "note" ? "info" : (isStart ? "figure.hiking" : (isGoal ? "flag.fill" : "mappin"))
+                badge(project(stop.latitude,stop.longitude), icon, UIColor(tint),
+                      label: zoom >= 14 ? stop.name : nil, item: .waypoint(stop.id))
             }
         }
         if settings.photos {

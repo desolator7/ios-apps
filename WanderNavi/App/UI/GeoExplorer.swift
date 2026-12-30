@@ -50,7 +50,7 @@ enum MapSheet: String, Identifiable {
 }
 
 @MainActor
-final class Explorer: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published var settings = ExplorerSettings()
     @Published var window = MapWindow()
     @Published var move = 0

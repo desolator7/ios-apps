@@ -4,7 +4,7 @@ import Foundation
 import Network
 
 @MainActor
-final class Recorder: NSObject, ObservableObject, CLLocationManagerDelegate {
+final class Recorder: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
     @Published private(set) var current: Recording?
     @Published private(set) var recordings: [Recording] = []
     @Published private(set) var isRecording = false
