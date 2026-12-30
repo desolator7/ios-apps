@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CryptoKit
 import Security
 
 // Only Django's session cookie survives a restart. No password, OIDC token or IdP cookie is stored.
@@ -48,7 +49,7 @@ private final class Connection {
     let config: ServerConfiguration
     let session: URLSession
 
-    init(_ config: ServerConfiguration, ticket: LoginTicket? = nil, cookie: HTTPCookie? = nil) {
+    init(_ config: ServerConfiguration, ticket: LoginTicket? = nil) {
         self.config = config
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
@@ -59,8 +60,6 @@ private final class Connection {
                                                .path: "/", .domain: host, .expires: ticket.expiry,
                                                .secure: "TRUE"]) {
             configuration.httpCookieStorage?.setCookie(saved)
-        } else if let cookie {
-            configuration.httpCookieStorage?.setCookie(cookie)
         }
         session = URLSession(configuration: configuration, delegate: BlockRedirects(), delegateQueue: nil)
     }
@@ -106,15 +105,14 @@ final class WanderServer: ObservableObject {
 
     private var connection: Connection?
     private static let preferenceKey = "WanderNavi.Server"
-    private struct Settings: Codable { let origin: URL; let authentik: URL?; let userID: Int? }
+    private struct Settings: Codable { let origin: URL; let userID: Int? }
     private struct Acknowledgment: Decodable { let ok: Bool }
 
     init() {
         let saved = UserDefaults.standard.data(forKey: Self.preferenceKey)
             .flatMap { try? JSONDecoder().decode(Settings.self, from: $0) }
         let origin = saved?.origin.absoluteString ?? Bundle.main.object(forInfoDictionaryKey: "WanderOrigin") as? String ?? ""
-        let auth = saved == nil ? Bundle.main.object(forInfoDictionaryKey: "WanderAuthentik") as? String : saved?.authentik?.absoluteString
-        guard let configuration = try? ServerConfiguration(origin: origin, authentik: auth ?? "") else { return }
+        guard let configuration = try? ServerConfiguration(origin: origin) else { return }
         config = configuration
         userID = saved?.userID
         let ticket = LoginTicket.read()
@@ -123,7 +121,7 @@ final class WanderServer: ObservableObject {
 
     private func persist() {
         guard let config else { return }
-        let saved = Settings(origin: config.origin, authentik: config.authentik, userID: userID)
+        let saved = Settings(origin: config.origin, userID: userID)
         UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: Self.preferenceKey)
     }
 
@@ -229,10 +227,27 @@ final class WanderServer: ObservableObject {
         try await finishLogin(client, replacing: previous)
     }
 
-    func login(cookie: HTTPCookie, from configuration: ServerConfiguration) async throws {
-        guard let previous = connection, !signedIn, previous.config == configuration, session?.auth == .oidc,
-              configuration.djangoCookie(in: [cookie]) != nil else { throw WanderError.authentication }
-        try await finishLogin(Connection(configuration, cookie: cookie), replacing: previous)
+    func loginWithAuthentik(using authenticate: @MainActor (URL) async throws -> URL) async throws {
+        guard let previous = connection, !signedIn, session?.auth == .oidc, session?.appLogin == true
+        else { throw WanderError.authentication }
+        let attempt = AppLoginAttempt()
+        let challenge = SHA256.hash(data: Data(attempt.verifier.utf8)).map { String(format: "%02x", $0) }.joined()
+        let start = try attempt.loginURL(on: previous.config, challenge: challenge)
+        let callback = try await authenticate(start)
+        guard connection === previous, !signedIn else { throw CancellationError() }
+        let code = try attempt.code(from: callback)
+
+        // The system browser keeps its own cookies. Establish a separate Django session for the app.
+        let client = Connection(previous.config)
+        let initial: WanderSession = try await client.send(client.config.request("/api/session"))
+        guard connection === previous, !signedIn else { throw CancellationError() }
+        guard initial.auth == .oidc, initial.appLogin == true, initial.user == nil
+        else { throw WanderError.authentication }
+        let request = try attempt.exchangeRequest(on: client.config, code: code, csrf: initial.csrf)
+        let accepted: Acknowledgment = try await client.send(request)
+        guard connection === previous else { throw CancellationError() }
+        guard accepted.ok else { throw WanderError.authentication }
+        try await finishLogin(client, replacing: previous)
     }
 
     private func finishLogin(_ client: Connection, replacing previous: Connection) async throws {

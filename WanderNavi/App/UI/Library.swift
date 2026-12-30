@@ -24,22 +24,24 @@ struct Library: View {
             }.pickerStyle(.segmented).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             if filter != 2 {
                 if server.origin == nil || (!server.signedIn && server.session?.publicRead == false) {
-                    Button("Server und Anmeldung") { tab = .server }
+                    Button("Server und Anmeldung") { tab = .server }.wanderRow()
                 }
-                if let loadError, server.tours.isEmpty { Text(loadError).foregroundStyle(.secondary) }
+                if let loadError, server.tours.isEmpty {
+                    Text(loadError).foregroundStyle(WanderTheme.error).wanderRow()
+                }
                 if let origin = server.origin {
                     Link(destination: origin.appending(queryItems: [.init(name: "view", value: "planner")])) {
                         Label("In der Web-App planen", systemImage: "safari")
-                    }
+                    }.wanderRow()
                 }
                 ForEach(server.tours.filter { matches($0) && (filter == 0 || $0.planned) }) { item in
                     NavigationLink { TourDetails(initial: item, open: open) } label: { TourRow(tour: item) }
-                }
+                }.wanderRow()
             }
             if filter == 2 || (filter == 0 && server.tours.isEmpty) {
                 Section("Auf diesem iPhone") {
                     if offline.packages.isEmpty {
-                        Text("Öffne eine Tour und wähle „Offline sichern“.").foregroundStyle(.secondary)
+                        Text("Öffne eine Tour und wähle „Offline sichern“.").foregroundStyle(WanderTheme.mutedText)
                     }
                     if offline.scope == server.scope {
                         ForEach(offline.packages.filter { matches($0.tour) }) { pack in
@@ -51,9 +53,10 @@ struct Library: View {
                             }
                         }
                     }
-                }
+                }.wanderRow()
             }
         }
+        .wanderList()
         .searchable(text: $search, prompt: "Tour oder Region")
         .navigationTitle("Touren")
         .refreshable {
@@ -72,12 +75,12 @@ struct TourRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: ["bike","mtb","ebike"].contains(tour.activity) ? "bicycle" : "figure.hiking")
-                .font(.title2).foregroundStyle(.teal).frame(width: 32)
+                .font(.title2).foregroundStyle(WanderTheme.accent).frame(width: 32)
             VStack(alignment: .leading, spacing: 4) {
                 Text(tour.name).font(.headline)
-                if !tour.location.isEmpty { Text(tour.location).font(.subheadline) }
+                if !tour.location.isEmpty { Text(tour.location).font(.subheadline).foregroundStyle(WanderTheme.secondaryText) }
                 Text("\(Units.km(tour.distance)) · ↗ \(Int(tour.ascent)) m · \(Units.time(tour.duration))")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(WanderTheme.mutedText)
             }
         }.padding(.vertical, 4)
     }
@@ -92,7 +95,7 @@ private struct DownloadState: View {
             }
             let size = ByteCountFormatter.string(fromByteCount: Int64(package.bytes), countStyle: .file)
             Text(package.ready ? "Offline bereit · \(size)" : "\(package.count) / \(package.total) Kacheln · \(size)")
-                .font(.caption).foregroundStyle(package.ready ? Color.green : Color.secondary)
+                .font(.caption).foregroundStyle(package.ready ? WanderTheme.success : WanderTheme.secondaryText)
         }
     }
 }
@@ -127,7 +130,7 @@ struct TourDetails: View {
                 }
                 Metrics(distance: tour.distance, seconds: tour.duration, ascent: tour.ascent)
                 if !tour.description.isEmpty { Text(tour.description) }
-                if let error { Text(error).foregroundStyle(.secondary) }
+                if let error { Text(error).foregroundStyle(detail == nil ? WanderTheme.error : WanderTheme.warning) }
                 else if !tour.isDetail { ProgressView("Route laden …") }
                 if tour.isDetail && tour.lines.contains(where: { $0.count > 1 }) {
                     Button {
@@ -141,7 +144,7 @@ struct TourDetails: View {
                         .init(name: "tour", value: String(tour.id))
                     ]))
                 }
-            }
+            }.wanderRow()
             if tour.isDetail {
                 Section("Offline-Karte") {
                     if let package { DownloadState(package: package) }
@@ -154,21 +157,22 @@ struct TourDetails: View {
                     }
                     if package != nil {
                         Button("Offline-Paket entfernen", role: .destructive) { deleting = true }
-                            .disabled(!canDownload)
+                            .tint(WanderTheme.error).disabled(!canDownload)
                     }
-                }
+                }.wanderRow()
             }
             if !tour.waypoints.isEmpty {
                 Section("Wegpunkte") {
                     ForEach(tour.waypoints.filter { $0.role != "shape" }) { place in
                         VStack(alignment: .leading) {
                             Text(place.name.isEmpty ? "Wegpunkt" : place.name)
-                            if !place.description.isEmpty { Text(place.description).font(.caption) }
+                            if !place.description.isEmpty { Text(place.description).font(.caption).foregroundStyle(WanderTheme.mutedText) }
                         }
                     }
-                }
+                }.wanderRow()
             }
         }
+        .wanderList()
         .navigationTitle(tour.name).navigationBarTitleDisplayMode(.inline)
         .task {
             guard !initial.isDetail else { return }
@@ -222,7 +226,7 @@ private struct Elevation: View {
         if samples.count > 1 {
             Chart(samples) { point in
                 LineMark(x: .value("km", point.distance), y: .value("m", point.elevation),
-                         series: .value("Abschnitt", point.segment)).foregroundStyle(.teal)
+                         series: .value("Abschnitt", point.segment)).foregroundStyle(WanderTheme.accent)
             }.chartYScale(domain: .automatic(includesZero: false)).frame(height: 100)
                 .accessibilityLabel("Höhenprofil")
         }

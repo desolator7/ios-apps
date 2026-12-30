@@ -120,10 +120,11 @@ struct GroupView: View {
             Section {
                 if let group = live.audience {
                     Label(group.name, systemImage: "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(WanderTheme.success)
                     if let time = live.sentAt {
                         LabeledContent("Zuletzt gesendet") { Text(time, style: .relative) }
-                    } else { Text("Warte auf GPS …") }
-                    Button("Freigabe beenden", role: .destructive) { live.stop() }
+                    } else { Text("Warte auf GPS …").foregroundStyle(WanderTheme.mutedText) }
+                    Button("Freigabe beenden", role: .destructive) { live.stop() }.tint(WanderTheme.error)
                 } else if !server.signedIn {
                     Text("Bitte unter „Server“ anmelden.")
                 } else if !recorder.isRecording {
@@ -138,18 +139,20 @@ struct GroupView: View {
                 }
             } header: { Text("Standort teilen") } footer: {
                 Text("Nur die gewählte Gruppe sieht deinen letzten Standort. Eine Pause beendet die Freigabe. Die GPX-Datei bleibt auf dem iPhone.")
-            }
+                    .foregroundStyle(WanderTheme.mutedText)
+            }.wanderRow()
             if server.signedIn {
                 Section("Live in meinen Gruppen") {
-                    if let error { Text(error).foregroundStyle(.secondary) }
+                    if let error { Text(error).foregroundStyle(WanderTheme.error) }
                     TimelineView(.periodic(from: .now, by: 1)) { tick in
                         let visible = people.filter { received.addingTimeInterval($0.remaining) > tick.date }
                         if visible.isEmpty {
-                            Text("Keine aktuellen Positionen").foregroundStyle(.secondary)
+                            Text("Keine aktuellen Positionen").foregroundStyle(WanderTheme.mutedText)
                         } else {
                             Map(position: $camera) {
                                 ForEach(visible) { person in
                                     Marker(person.name, coordinate: .init(latitude: person.lat, longitude: person.lon))
+                                        .tint(WanderTheme.position)
                                 }
                             }.frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 14))
                             ForEach(visible) { person in
@@ -167,9 +170,10 @@ struct GroupView: View {
                             Label("Link zur Gruppenansicht", systemImage: "square.and.arrow.up")
                         }
                     }
-                }
+                }.wanderRow()
             }
         }
+        .wanderList()
         .navigationTitle("Live-Gruppe")
         .confirmationDialog("Standort mit „\(choice?.name ?? "")“ teilen?",
                             isPresented: .init(get: { choice != nil }, set: { if !$0 { choice = nil } }),

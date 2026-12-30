@@ -112,6 +112,7 @@ struct GeoExplorer: View {
             }
             controls
         }
+            .wanderScreen()
             .navigationTitle("Orte & Wege")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -129,7 +130,7 @@ struct GeoExplorer: View {
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Ort, PLZ oder Wanderziel")
             .searchSuggestions {
-                if !searchHint.isEmpty { Text(searchHint) }
+                if !searchHint.isEmpty { Text(searchHint).foregroundStyle(WanderTheme.secondaryText) }
                 ForEach(suggestions) { item in
                     Button { pick(item) } label: {
                         Label(item.name, systemImage: "mappin.and.ellipse")
@@ -148,20 +149,22 @@ struct GeoExplorer: View {
             if let preview {
                 ForEach(preview.segments.indices, id: \.self) { index in
                     let leg = preview.segments[index]
-                    let gap = leg.mode == "straight"
-                    MapPolyline(coordinates: leg.coordinates)
-                        .stroke(gap ? Color.orange : Color.teal,
-                                style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: gap ? [6, 8] : []))
+                    let coordinates = leg.coordinates
+                    let dash: [CGFloat] = leg.mode == "straight" ? [8, 12] : []
+                    MapPolyline(coordinates: coordinates)
+                        .stroke(WanderTheme.routeOutline, style: StrokeStyle(lineWidth: 8, lineCap: .round, dash: dash))
+                    MapPolyline(coordinates: coordinates)
+                        .stroke(WanderTheme.gold, style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: dash))
                 }
             }
             ForEach(nearby) { place in
                 Marker(place.name.isEmpty ? layer.title : place.name,
                        systemImage: layer.symbol, coordinate: place.coordinate)
-                    .tint(.blue).tag(place.id)
+                    .tint(WanderTheme.waypoint).tag(place.id)
             }
-            if let start { Marker("Start", systemImage: "figure.hiking", coordinate: start.coordinate).tint(.green) }
-            if let goal { Marker("Ziel", systemImage: "flag.fill", coordinate: goal.coordinate).tint(.red) }
-            if let pin { Marker(pin.name, coordinate: pin.coordinate).tint(.orange) }
+            if let start { Marker("Start", systemImage: "figure.hiking", coordinate: start.coordinate).tint(WanderTheme.mapStart) }
+            if let goal { Marker("Ziel", systemImage: "flag.fill", coordinate: goal.coordinate).tint(WanderTheme.mapGoal) }
+            if let pin { Marker(pin.name, coordinate: pin.coordinate).tint(WanderTheme.position) }
         }
         .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll))
         .mapControls { MapCompass(); MapScaleView() }
@@ -177,7 +180,7 @@ struct GeoExplorer: View {
         .overlay {
             if pin == nil {
                 Image(systemName: "plus.circle.fill").font(.title2)
-                    .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.75))
+                    .symbolRenderingMode(.palette).foregroundStyle(WanderTheme.gold, WanderTheme.night)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -186,7 +189,8 @@ struct GeoExplorer: View {
                 Link(destination: URL(string: "https://www.openstreetmap.org/copyright")!) {
                     Text("\(layer.title) · \(layerHint) · © OpenStreetMap")
                         .font(.caption).multilineTextAlignment(.center)
-                        .padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .foregroundStyle(WanderTheme.accent)
+                        .padding(8).background(WanderTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                 }
                 .padding(.horizontal, 40).padding(.top, 8)
             }
@@ -213,14 +217,14 @@ struct GeoExplorer: View {
                 Button {
                     request = UUID()
                 } label: {
-                    if routing { ProgressView() } else { Label("Weg", systemImage: "figure.hiking") }
+                    if routing { ProgressView().tint(WanderTheme.night) } else { Label("Weg", systemImage: "figure.hiking") }
                 }
-                .buttonStyle(.borderedProminent)
+                .wanderPrimaryButton()
                 .disabled(start == nil || goal == nil || !server.signedIn || routing)
             }
             .buttonStyle(.bordered)
             if let routeProblem {
-                Text(routeProblem).foregroundStyle(.red).font(.footnote)
+                Text(routeProblem).foregroundStyle(WanderTheme.error).font(.footnote)
             } else if let preview {
                 let km = (preview.distance / 1000).formatted(.number.precision(.fractionLength(1)))
                 let minutes = (preview.duration / 60).rounded().formatted()
@@ -228,14 +232,14 @@ struct GeoExplorer: View {
                     .font(.subheadline.monospacedDigit().weight(.medium))
                 if preview.hasGap {
                     Label("Gestrichelt ist nur die Luftlinie. Kein Weg gefunden.", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(WanderTheme.warning)
                 }
             } else if !server.signedIn {
-                Text("Melde dich für die Wegberechnung an.").font(.caption).foregroundStyle(.secondary)
+                Text("Melde dich für die Wegberechnung an.").font(.caption).foregroundStyle(WanderTheme.mutedText)
             }
         }
         .padding(.vertical, 10).padding(.horizontal, 8)
-        .frame(maxWidth: .infinity).background(.regularMaterial)
+        .frame(maxWidth: .infinity).wanderPanel()
     }
 
     private func pick(_ place: GeoPlace) {

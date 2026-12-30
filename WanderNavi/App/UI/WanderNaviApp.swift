@@ -1,5 +1,73 @@
 import SwiftUI
 import CoreLocation
+import UIKit
+
+// Keep the PWA palette in sRGB. UIKit resolves these colors again on an appearance change.
+enum WanderTheme {
+    private static func rgb(_ value: UInt32) -> UIColor {
+        UIColor(red: CGFloat(value >> 16) / 255,
+                green: CGFloat((value >> 8) & 255) / 255,
+                blue: CGFloat(value & 255) / 255, alpha: 1)
+    }
+
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in rgb(traits.userInterfaceStyle == .dark ? dark : light) })
+    }
+
+    private static let nightRGB: UInt32 = 0x101921
+    private static let paperRGB: UInt32 = 0xfffdf5
+    private static let goldRGB: UInt32 = 0xffc327
+    static let night = Color(uiColor: rgb(nightRGB))
+    static let paper = Color(uiColor: rgb(paperRGB))
+    static let gold = Color(uiColor: rgb(goldRGB))
+    static let background = adaptive(light: paperRGB, dark: nightRGB)
+    static let bar = adaptive(light: 0xffffff, dark: 0x101c25)
+    static let surface = adaptive(light: 0xffffff, dark: 0x192b36)
+    static let control = adaptive(light: 0xf1eddf, dark: 0x253947)
+    static let panel = adaptive(light: 0xfff7df, dark: 0x14232d)
+    static let accent = adaptive(light: 0x734e00, dark: goldRGB)
+    static let text = adaptive(light: nightRGB, dark: paperRGB)
+    static let secondaryText = adaptive(light: 0x405560, dark: 0xc9d6dd)
+    static let mutedText = adaptive(light: 0x52616a, dark: 0xa6b9c3)
+    static let border = adaptive(light: 0xc3cdd0, dark: 0x415965)
+    static let success = adaptive(light: 0x14633e, dark: 0x72dfa4)
+    static let warning = adaptive(light: 0x8b4700, dark: 0xffb56b)
+    static let error = adaptive(light: 0xad2431, dark: 0xff8686)
+
+    // Map symbols keep their identity on both Apple Maps and light offline tiles.
+    static let routeOutline = Color(uiColor: rgb(0x172734))
+    static let track = Color(uiColor: rgb(0xee4163))
+    static let waypoint = Color(uiColor: rgb(0x193849))
+    static let position = Color(uiColor: rgb(0x1676eb))
+    static let mapStart = Color(uiColor: rgb(0x168c64))
+    static let mapGoal = Color(uiColor: rgb(0xb42a50))
+}
+
+extension View {
+    func wanderScreen() -> some View {
+        foregroundStyle(WanderTheme.text)
+            .background(WanderTheme.background)
+            .toolbarBackground(WanderTheme.bar, for: .navigationBar, .tabBar)
+            .toolbarBackground(.visible, for: .navigationBar, .tabBar)
+    }
+
+    func wanderList() -> some View {
+        scrollContentBackground(.hidden).wanderScreen()
+    }
+
+    func wanderRow() -> some View {
+        listRowBackground(WanderTheme.surface).listRowSeparatorTint(WanderTheme.border)
+    }
+
+    func wanderPanel() -> some View {
+        background(WanderTheme.panel)
+            .overlay(alignment: .top) { WanderTheme.gold.frame(height: 2).allowsHitTesting(false) }
+    }
+
+    func wanderPrimaryButton() -> some View {
+        buttonStyle(.borderedProminent).tint(WanderTheme.gold).foregroundStyle(WanderTheme.night)
+    }
+}
 
 @main
 @MainActor
@@ -10,6 +78,11 @@ struct WanderNaviApp: App {
     @StateObject private var offline = OfflineStore()
 
     init() {
+        let segments = UISegmentedControl.appearance()
+        segments.backgroundColor = UIColor(WanderTheme.control)
+        segments.selectedSegmentTintColor = UIColor(WanderTheme.gold)
+        segments.setTitleTextAttributes([.foregroundColor: UIColor(WanderTheme.text)], for: .normal)
+        segments.setTitleTextAttributes([.foregroundColor: UIColor(WanderTheme.night)], for: .selected)
         let api = WanderServer()
         let gps = Recorder()
         _server = StateObject(wrappedValue: api)
@@ -24,7 +97,7 @@ struct WanderNaviApp: App {
                 .environmentObject(recorder)
                 .environmentObject(live)
                 .environmentObject(offline)
-                .tint(Color(uiColor: .systemTeal))
+                .tint(WanderTheme.accent)
         }
     }
 }
@@ -124,7 +197,7 @@ struct Metrics: View {
 
     private func value(_ number: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.caption).foregroundStyle(WanderTheme.secondaryText)
             Text(number).font(.headline)
         }.accessibilityElement(children: .combine)
     }
@@ -171,7 +244,8 @@ struct Dashboard: View {
                         }
                     }
                     .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
-                    .controlSize(.large).background(.regularMaterial, in: Capsule())
+                    .controlSize(.large).background(WanderTheme.surface, in: Capsule())
+                    .overlay { Capsule().strokeBorder(WanderTheme.border).allowsHitTesting(false) }
                     .padding(.trailing, 12).padding(.top, 56)
                 }
             if ready && useTopo {
@@ -183,7 +257,7 @@ struct Dashboard: View {
                 if let tour {
                     HStack {
                         Text(tour.name).font(.headline).lineLimit(1)
-                        if ready && useTopo { Image(systemName: "arrow.down.circle.fill").foregroundStyle(.green) }
+                        if ready && useTopo { Image(systemName: "arrow.down.circle.fill").foregroundStyle(WanderTheme.success) }
                         Spacer()
                         Button("Schließen", systemImage: "xmark.circle.fill") { self.tour = nil }.labelStyle(.iconOnly)
                     }
@@ -194,7 +268,7 @@ struct Dashboard: View {
                             Text(offCourse ? "Abseits der Route" : "\(Units.km(course.length * (1 - fraction))) übrig")
                             Spacer()
                             Text("Plan · \(Units.time(tour.duration * (1 - fraction)))")
-                        }.font(.caption).foregroundStyle(offCourse ? Color.orange : Color.secondary)
+                        }.font(.caption).foregroundStyle(offCourse ? WanderTheme.warning : WanderTheme.secondaryText)
                     }
                 } else if recorder.current == nil {
                     Button { tab = server.origin == nil ? .server : .tours } label: {
@@ -206,13 +280,13 @@ struct Dashboard: View {
                         VStack(spacing: 8) {
                             Metrics(distance: active.distance, seconds: active.duration(at: tick.date), ascent: active.ascent)
                             HStack {
-                                if !recorder.isRecording { Text("Pausiert") }
+                                if !recorder.isRecording { Text("Pausiert").foregroundStyle(WanderTheme.warning) }
                                 else if let fix = recorder.location, tick.date.timeIntervalSince(fix.timestamp) < 30 {
-                                    Text("GPS ±\(Int(fix.horizontalAccuracy)) m")
-                                } else { Text("Warte auf GPS …") }
+                                    Text("GPS ±\(Int(fix.horizontalAccuracy)) m").foregroundStyle(WanderTheme.success)
+                                } else { Text("Warte auf GPS …").foregroundStyle(WanderTheme.mutedText) }
                                 Spacer()
                                 if let group = live.audience {
-                                    Button("Teilen beenden · \(group.name)") { live.stop() }.tint(.red)
+                                    Button("Teilen beenden · \(group.name)") { live.stop() }.tint(WanderTheme.error)
                                 } else {
                                     NavigationLink("Live teilen") { GroupView() }
                                 }
@@ -228,7 +302,7 @@ struct Dashboard: View {
                         }
                         Button(role: .destructive) { stop = true } label: {
                             Label("Beenden", systemImage: "stop.fill").frame(maxWidth: .infinity)
-                        }
+                        }.tint(WanderTheme.error)
                     }
                     .buttonStyle(.bordered).controlSize(.large)
                     .confirmationDialog("Aufzeichnung beenden?", isPresented: $stop, titleVisibility: .visible) {
@@ -239,11 +313,11 @@ struct Dashboard: View {
                         Label("Aufzeichnung starten", systemImage: "record.circle").font(.headline)
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent).tint(Color(red: 1, green: 0.76, blue: 0.15))
-                    .foregroundStyle(.black).controlSize(.large)
+                    .wanderPrimaryButton().controlSize(.large)
                 }
-            }.padding()
+            }.padding().frame(maxWidth: .infinity).wanderPanel()
         }
+        .wanderScreen()
         .navigationTitle("WanderNavi").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

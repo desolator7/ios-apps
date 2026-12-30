@@ -5,7 +5,8 @@ Die App ab iOS 17 ist ein zweiter Client für WanderNavi. Beide Clients lesen di
 ## Installieren und verbinden
 
 1. In SideStore die [gemeinsame Quelle](../README.md#gemeinsame-sidestore-quelle) hinzufügen und **WanderNavi** installieren. Alternativ auf GitHub unter **Releases** die unsignierte `WanderNavi.ipa` herunterladen und in SideStore unter **My Apps → +** auswählen.
-2. Unter **Server** die HTTPS-Domain der WanderNavi-Instanz und bei OIDC den Host von Authentik eintragen. „Speichern und verbinden“ lädt `/api/session`. Die App bietet anschließend die vom Server gemeldete Anmeldemethode an. Aktualisiere die Tourenliste durch Herunterziehen.
+2. Unter **Server** die Hauptadresse deiner WanderNavi-Web-App eingeben und **Speichern und verbinden** wählen. Die App erkennt die Anmeldemethode automatisch.
+3. Bei **Mit Authentik anmelden** öffnet sich die iOS-Systemanmeldung. Dort die Anmeldung einschließlich eines eventuell geforderten zweiten Faktors abschließen. Für lokale Konten Benutzername und Passwort direkt in der App eingeben.
 
 ## App bauen
 
@@ -13,19 +14,23 @@ Für einen eigenen Build mit Xcode 16 oder neuer `WanderNavi.xcodeproj` öffnen,
 
 Die GitHub-Action **WanderNavi für iPhone** baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases und in der gemeinsamen SideStore-Quelle.
 
-Wer beide Projekte lokal hat, kann die Standardwerte vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `ios-apps/WanderNavi` ausführen.
+Wer beide Projekte lokal hat, kann die Hauptadresse vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `ios-apps/WanderNavi` ausführen.
 
 ```sh
 python3 Server/configure.py /pfad/zu/wandernavi/.env
 ```
 
-Das Skript liest einfache Zuweisungen für `ORIGIN`, `AUTH_MODE` und `OIDC_ISSUER`. Es legt einmalig die ignorierte `Private.xcconfig` mit `WANDER_ORIGIN` und `WANDER_AUTHENTIK` als Hostnamen an. Bereits in der App gespeicherte Einstellungen haben Vorrang. Die Hostnamen stehen anschließend sichtbar in der lokal gebauten IPA. Bei einem öffentlichen Build die Felder leer lassen. Keine Secrets aus der Web-App auf das iPhone kopieren.
+Das Skript liest `ORIGIN` und legt einmalig die ignorierte Datei `Private.xcconfig` mit `WANDER_ORIGIN` an. Eine in der App gespeicherte Adresse hat Vorrang. Der Hostname ist in der lokal gebauten IPA sichtbar. Für öffentliche Builds das Feld leer lassen.
 
-Django bleibt der OIDC-Client. Die App öffnet `/auth/login/` in einer temporären WebKit-Sitzung, erlaubt Navigation zum konfigurierten Authentik-Host und zurück zu `/auth/callback/` auf der WanderNavi-Domain. Für Authentik gilt weiterhin die exakte HTTPS-Rücksprungadresse der PWA. Django prüft den Code mit PKCE und die App-Gruppe. Die App übernimmt ausschließlich das sichere HttpOnly-Sitzungscookie der WanderNavi-Domain, prüft die Sitzung erneut und holt ein frisches CSRF-Token. Die Sitzung liegt im iOS-Schlüsselbund. Weiterleitungen zu zusätzlichen Identitätsanbietern sind gesperrt. Browser-SSO, Passkeys und MFA im jeweiligen Authentik-Flow auf einem Gerät prüfen.
+## Authentik-Anmeldung
+
+Für die App-Anmeldung muss der Server bei `/api/session` für anonyme Nutzer `appLogin` aktivieren. Die App öffnet `/auth/login/` in der iOS-Systemanmeldung. Django leitet zu Authentik weiter und prüft nach der Rückkehr über `/auth/callback/` den OIDC-Code mit PKCE sowie die Gruppenfreigabe. Bei Authentik bleibt die HTTPS-Rücksprungadresse der Web-App eingetragen.
+
+Der Server übergibt der App über `wandernavi://auth/complete` einen kurzlebigen Einmalcode. Die App prüft die Zuordnung zum laufenden Anmeldeversuch und löst den Code zusammen mit einem nur auf dem Gerät verfügbaren Prüfwert über `/api/auth/exchange` ein. Die App prüft anschließend die eigene Django-Sitzung über `/api/session` und speichert das Sitzungscookie im iOS-Schlüsselbund.
 
 ## Unterwegs
 
-- **Karte** startet auch ohne Server eine lokale Aufzeichnung. Genauen Standort beim Verwenden erlauben. Die App zeigt Strecke, Zeit, Anstieg und GPS-Genauigkeit an. Die violette Linie zeigt die geplante Route, Orange den Track. Die angezeigte Planrestzeit wird nach verbleibender Streckenlänge geschätzt. Die Freigabe ist standardmäßig aus.
+- **Karte** startet auch ohne Server eine lokale Aufzeichnung. Genauen Standort beim Verwenden erlauben. Die App zeigt Strecke, Zeit, Anstieg und GPS-Genauigkeit an. Die geplante Route erscheint goldgelb mit dunkler Kontur, der GPX-Track als pink gestrichelte Linie. Die angezeigte Planrestzeit wird nach verbleibender Streckenlänge geschätzt. Die Freigabe ist standardmäßig aus.
 - **Touren** zeigt Suche, geplante Touren, Höhenprofil und Wegpunkte. „Offline sichern“ lädt einen Korridor von rund 500 m je Seite. App geöffnet lassen, bis „Offline bereit“ erscheint. Unter „Offline“ lassen sich Downloads fortsetzen und Pakete löschen. Die letzte gespeicherte Tour lässt sich auch im Flugmodus öffnen.
 - **Lupe** verwendet über die Web-App den vorhandenen Geo-Stack für Ortssuche, 28 OSM-Kategorien und eine Wanderroutenvorschau mit Valhalla. Dazu dienen `/api/geocode`, `/api/osm` und `/api/route`. Die Docker-Dienste bleiben intern. Markierungen setzen, Start und Ziel wählen, dann „Weg“ antippen. Gestrichelte Abschnitte sind Luftlinien. Die Vorschau speichert keine Tour.
 - **GPX** listet beendete Aufzeichnungen. Das Teilen-Menü speichert Dateien oder übergibt sie an andere Apps. Für das Tourenbuch eine Tour und eine bestehende Begehung ohne Track auswählen oder nach Bestätigung eine neue abgeschlossene Begehung anlegen. Dabei entfällt die zugehörige Planung. Eine Freigabe an die Gruppe umfasst keine GPX-Datei.
@@ -43,7 +48,7 @@ Offline-Pakete enthalten Routendetails und Kartenbilder, getrennt nach Server un
 
 Vor der ersten Wanderung auf einem iPhone testen.
 
-1. Anmelden, Tour aus der PWA öffnen, offline laden. App im Flugmodus neu öffnen und Karte, Wegpunkte und Höhen prüfen.
+1. Die Anmeldung einmal abbrechen, anschließend erneut starten und mit dem vorgesehenen zweiten Faktor abschließen. Eine Tour aus der PWA öffnen und offline laden. App im Flugmodus neu öffnen und Karte, Wegpunkte und Höhen prüfen.
 2. Aufzeichnen, Gerät mehrere Minuten sperren, weiterlaufen. Pausieren, Standort wechseln, fortsetzen und beenden. Im GPX-Export sollen zwei Abschnitte ohne Verbindung über die Pause stehen.
 3. GPX ins private Tourenbuch übertragen, in der Web-App prüfen. Abmelden und anderes Konto testen.
 4. Eine Gruppe freigeben. Mit einem Mitglied, einem fremden Konto und ohne Anmeldung vergleichen. Pause, Widerruf, Entzug der Gruppe und Netzverlust prüfen. Standortfreigabe erfordert Netz und ist kein Notrufsystem.

@@ -26,7 +26,7 @@ def app_entry(ipa, repository, date):
         tag = f"wandernavi-v{version}"
         icon = (f"https://raw.githubusercontent.com/{repository}/{tag}/"
                 "WanderNavi/Assets.xcassets/AppIcon.appiconset/Icon.png")
-        color = "087F82"
+        color = "FFC327"
         description = "Touren und Offline-Karten ansehen, GPS-Tracks aufzeichnen und als GPX exportieren."
     elif ipa.name == "HalloWelt.ipa":
         if version != "1.0." + os.environ["GITHUB_RUN_NUMBER"]:

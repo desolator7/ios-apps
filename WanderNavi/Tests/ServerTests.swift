@@ -5,7 +5,7 @@ import FoundationNetworking
 @testable import WanderCore
 
 final class ServerTests: XCTestCase {
-    private let config = try! ServerConfiguration(origin: "WANDER.example.org/", authentik: "https://id.example.org")
+    private let config = try! ServerConfiguration(origin: "WANDER.example.org/")
 
     func testStrictOrigins() throws {
         XCTAssertEqual(config.origin.absoluteString, "https://wander.example.org")
@@ -15,18 +15,64 @@ final class ServerTests: XCTestCase {
         }
     }
 
-    func testAuthentikRedirects() throws {
-        func destination(_ input: String) throws -> ServerConfiguration.LoginDestination {
-            config.destination(try XCTUnwrap(URL(string: input)))
+    func testAppLoginUsesOnlyConfiguredServer() throws {
+        let server = try ServerConfiguration(origin: "https://wander.example.org:8443/")
+        let attempt = AppLoginAttempt()
+        let next = AppLoginAttempt()
+        XCTAssertNotEqual(attempt.state, next.state)
+        XCTAssertNotEqual(attempt.verifier, next.verifier)
+        XCTAssertNotNil(attempt.state.range(of: "^[0-9a-f]{32}$", options: .regularExpression))
+        XCTAssertNotNil(attempt.verifier.range(of: "^[0-9a-f]{64}$", options: .regularExpression))
+        let challenge = String(repeating: "a1", count: 32)
+        let start = try attempt.loginURL(on: server, challenge: challenge)
+        XCTAssertEqual(start.absoluteString, "https://wander.example.org:8443/auth/login/?app_state=\(attempt.state)&app_challenge=\(challenge)")
+        XCTAssertFalse(start.absoluteString.contains(attempt.verifier))
+        let code = String(repeating: "3b", count: 32)
+        let callback = try XCTUnwrap(URL(string: "wandernavi://auth/complete?state=\(attempt.state)&code=\(code)"))
+        XCTAssertEqual(try attempt.code(from: callback), code)
+        XCTAssertThrowsError(try next.code(from: callback))
+        let request = try attempt.exchangeRequest(on: server, code: code, csrf: "test")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url?.absoluteString, "https://wander.example.org:8443/api/auth/exchange")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Origin"), server.origin.absoluteString)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-CSRFToken"), "test")
+        let data = try XCTUnwrap(request.httpBody)
+        XCTAssertEqual(try JSONDecoder().decode([String:String].self, from: data), ["code": code, "verifier": attempt.verifier])
+        XCTAssertThrowsError(try attempt.exchangeRequest(on: server, code: code, csrf: ""))
+    }
+
+    func testRejectsUnrelatedAndAmbiguousCallbacks() throws {
+        let attempt = AppLoginAttempt()
+        let code = String(repeating: "ab", count: 32)
+        let query = "state=\(attempt.state)&code=\(code)"
+        for prefix in ["https://auth/complete", "wandernavi://auth.other/complete",
+                       "wandernavi://auth:443/complete", "wandernavi://user@auth/complete",
+                       "wandernavi://auth/complete/", "wandernavi://auth/%63omplete"] {
+            let callback = try XCTUnwrap(URL(string: "\(prefix)?\(query)"))
+            XCTAssertThrowsError(try attempt.code(from: callback), prefix)
         }
-        XCTAssertEqual(try destination("https://wander.example.org/auth/login/"), .allow)
-        XCTAssertEqual(try destination("https://id.example.org/application/o/authorize/?state=test"), .allow)
-        XCTAssertEqual(try destination("https://id.example.org/if/flow/default-authentication-flow/"), .allow)
-        XCTAssertEqual(try destination("https://wander.example.org/auth/callback/?code=test&state=test"), .allow)
-        XCTAssertEqual(try destination("https://wander.example.org/"), .complete)
-        for other in ["http://id.example.org/", "https://id.example.org:8443/", "https://id.example.org.other.invalid/",
-                      "https://wander.example.org/api/tours", "https://id.example.org@third.example.org/", "file:///"] {
-            XCTAssertEqual(try destination(other), .reject, other)
+        for input in ["code=\(code)", "state=\(attempt.state)", query + "#fragment",
+                      query + "&state=\(attempt.state)", query + "&code=\(code)", query + "&error=failed",
+                      query + "&extra=1", query + "a", String(query.dropLast()),
+                      "state=\(attempt.state)&code=\(code.uppercased())", "state=\(attempt.state)&error=other"] {
+            let callback = try XCTUnwrap(URL(string: "wandernavi://auth/complete?\(input)"))
+            XCTAssertThrowsError(try attempt.code(from: callback)) { error in
+                XCTAssertEqual(error.localizedDescription, WanderError.invalidCallback.localizedDescription)
+            }
+        }
+    }
+
+    func testAppLoginCapabilityAndCallbackErrors() throws {
+        let data = Data(#"{"auth":"oidc","user":null,"csrf":"test","appLogin":true}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(WanderSession.self, from: data).appLogin, true)
+        let local = Data(#"{"auth":"local","user":null,"csrf":"test"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(WanderSession.self, from: local).appLogin)
+        let attempt = AppLoginAttempt()
+        for (error, message) in [("failed", "fehlgeschlagen"), ("unavailable", "nicht erreichbar"), ("denied", "Freigabe")] {
+            let callback = try XCTUnwrap(URL(string: "wandernavi://auth/complete?state=\(attempt.state)&error=\(error)"))
+            XCTAssertThrowsError(try attempt.code(from: callback)) { failure in
+                XCTAssertTrue(failure.localizedDescription.contains(message))
+            }
         }
     }
 
@@ -36,7 +82,7 @@ final class ServerTests: XCTestCase {
             return try XCTUnwrap(HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": line], for: origin).first)
         }
         let otherCookies = try [
-            cookie(XCTUnwrap(config.authentik)),
+            cookie(XCTUnwrap(URL(string: "https://id.example.org"))),
             cookie(config.origin, attributes: "HttpOnly"),
             cookie(config.origin, attributes: "Secure"),
             cookie(config.origin, attributes: "Secure; HttpOnly; Domain=.example.org")

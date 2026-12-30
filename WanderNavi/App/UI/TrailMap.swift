@@ -31,8 +31,10 @@ struct TrailMap: UIViewRepresentable {
         if state.routeID != routeID {
             state.routeID = routeID
             if let old = state.route { map.removeOverlay(old) }
+            if let outline = state.routeOutline { map.removeOverlay(outline) }
             map.removeAnnotations(state.pins)
             state.route = nil
+            state.routeOutline = nil
             state.pins = []
             if let tour {
                 let paths = tour.lines.map { $0.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) } }
@@ -84,6 +86,7 @@ struct TrailMap: UIViewRepresentable {
         var count: Int?
         var tiles: MKTileOverlay?
         var route: MKMultiPolyline?
+        var routeOutline: MKMultiPolyline?
         var track: MKMultiPolyline?
         var pins = [MKPointAnnotation]()
         let dot = MKPointAnnotation()
@@ -96,7 +99,19 @@ struct TrailMap: UIViewRepresentable {
             guard !lines.isEmpty else { return nil }
             let group = MKMultiPolyline(lines)
             group.title = planned ? "Route" : "GPX"
-            map.addOverlay(group, level: .aboveLabels)
+            if planned {
+                let outline = MKMultiPolyline(lines)
+                routeOutline = outline
+                // Keep the recording visible when switching routes mid-hike.
+                if let track {
+                    map.insertOverlay(outline, below: track)
+                    map.insertOverlay(group, below: track)
+                } else {
+                    map.addOverlays([outline, group], level: .aboveLabels)
+                }
+            } else {
+                map.addOverlay(group, level: .aboveLabels)
+            }
             return group
         }
 
@@ -122,11 +137,18 @@ struct TrailMap: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
-            guard annotation === dot else { return nil }
+            guard annotation === dot else {
+                guard annotation is MKPointAnnotation else { return nil }
+                let pin = MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: nil)
+                pin.markerTintColor = UIColor(WanderTheme.waypoint)
+                pin.glyphTintColor = UIColor(WanderTheme.paper)
+                pin.canShowCallout = true
+                return pin
+            }
             let marker = MKAnnotationView(annotation: dot, reuseIdentifier: nil)
             marker.image = UIImage(systemName: "location.circle.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 28))?
-                .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
-            marker.backgroundColor = .white
+                .withTintColor(UIColor(WanderTheme.position), renderingMode: .alwaysOriginal)
+            marker.backgroundColor = UIColor(WanderTheme.paper)
             marker.layer.cornerRadius = marker.bounds.width / 2
             marker.displayPriority = .required
             return marker
@@ -136,9 +158,17 @@ struct TrailMap: UIViewRepresentable {
             if let tile = overlay as? MKTileOverlay { return MKTileOverlayRenderer(tileOverlay: tile) }
             guard let lines = overlay as? MKMultiPolyline else { return MKOverlayRenderer(overlay: overlay) }
             let renderer = MKMultiPolylineRenderer(multiPolyline: lines)
-            let planned = lines.title == "Route"
-            renderer.strokeColor = planned ? .systemIndigo : .systemOrange
-            renderer.lineWidth = planned ? 7 : 4
+            if lines === routeOutline {
+                renderer.strokeColor = UIColor(WanderTheme.routeOutline)
+                renderer.lineWidth = 8
+            } else if lines.title == "Route" {
+                renderer.strokeColor = UIColor(WanderTheme.gold)
+                renderer.lineWidth = 5
+            } else {
+                renderer.strokeColor = UIColor(WanderTheme.track)
+                renderer.lineWidth = 4
+                renderer.lineDashPattern = [8, 8]
+            }
             renderer.lineCap = .round
             renderer.lineJoin = .round
             return renderer

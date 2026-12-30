@@ -1,4 +1,4 @@
-"""Import only the two public hostnames from a local WanderNavi deployment."""
+"""Import the public host name of a local WanderNavi deployment."""
 import argparse
 import os
 from pathlib import Path
@@ -6,25 +6,22 @@ import re
 from urllib.parse import urlsplit
 
 
-def host(value, issuer=False):
+def host(value):
     parsed = urlsplit(value)
     if (parsed.scheme != "https" or not re.fullmatch(r"[a-zA-Z0-9.-]+(:[0-9]+)?", parsed.netloc)
             or parsed.query or parsed.fragment or parsed.port == 0
-            or not issuer and parsed.path not in ("", "/")):
+            or parsed.path not in ("", "/")):
         raise ValueError("Ungültige HTTPS-Adresse")
     return parsed.netloc
 
 
 def configuration(source):
-    settings = {}
     for line in source:
         key, _, value = line.partition("=")
-        key = key.strip()
-        if key in {"ORIGIN", "AUTH_MODE", "OIDC_ISSUER"}:
-            settings[key] = value.strip().strip("\"'")
-    origin = host(settings.get("ORIGIN", ""))
-    auth = host(settings.get("OIDC_ISSUER", ""), issuer=True) if settings.get("AUTH_MODE") == "oidc" else ""
-    return f"WANDER_ORIGIN = {origin}\nWANDER_AUTHENTIK = {auth}\n"
+        if key.strip() == "ORIGIN":
+            origin = host(value.strip().strip("\"'"))
+            return f"WANDER_ORIGIN = {origin}\n"
+    raise ValueError("Die Hauptadresse ORIGIN fehlt.")
 
 
 if __name__ == "__main__":

@@ -125,17 +125,18 @@ struct WanderSession: Decodable {
     let user: User?
     let csrf: String
     let auth: Mode
+    let appLogin: Bool?
     let loginError: String?
     let publicRead: Bool?
     let groups: [WanderGroup]?
 
     private enum CodingKeys: String, CodingKey {
-        case user, csrf, auth, loginError, groups, publicRead = "public"
+        case user, csrf, auth, appLogin, loginError, groups, publicRead = "public"
     }
 }
 
 enum WanderError: LocalizedError {
-    case origin, invalidResponse, authentication, keychain, redirect, message(String)
+    case origin, invalidResponse, authentication, keychain, redirect, invalidCallback, message(String)
 
     var errorDescription: String? {
         switch self {
@@ -143,20 +144,70 @@ enum WanderError: LocalizedError {
         case .invalidResponse: return "Der Server hat keine gültige WanderNavi-Antwort gesendet."
         case .authentication: return "Bitte melde dich erneut bei WanderNavi an."
         case .keychain: return "Der Schlüsselbund für die Anmeldung ist nicht verfügbar."
-        case .redirect: return "Weiterleitung blockiert. Prüfe die Domains von WanderNavi und Authentik."
+        case .redirect: return "Weiterleitung blockiert. Prüfe die Hauptadresse von WanderNavi."
+        case .invalidCallback: return "Die Antwort passt nicht zu deiner Anmeldung. Bitte starte die Anmeldung erneut."
         case .message(let text): return text
         }
     }
 }
 
+// Keep the verifier on the device until the browser has returned a matching one-time code.
+struct AppLoginAttempt {
+    static let scheme = "wandernavi"
+    let state = AppLoginAttempt.randomHex(bytes: 16)
+    let verifier = AppLoginAttempt.randomHex(bytes: 32)
+
+    private static func randomHex(bytes: Int) -> String {
+        var generator = SystemRandomNumberGenerator()
+        return (0..<bytes).map { _ in
+            String(format: "%02x", UInt8.random(in: .min ... .max, using: &generator))
+        }.joined()
+    }
+
+    func loginURL(on server: ServerConfiguration, challenge: String) throws -> URL {
+        var components = URLComponents(url: server.origin, resolvingAgainstBaseURL: false)
+        components?.path = "/auth/login/"
+        components?.queryItems = [URLQueryItem(name: "app_state", value: state),
+                                  URLQueryItem(name: "app_challenge", value: challenge)]
+        guard let url = components?.url else { throw WanderError.origin }
+        return url
+    }
+
+    func code(from callback: URL) throws -> String {
+        guard callback.absoluteString.hasPrefix("\(Self.scheme)://auth/complete?"),
+              !callback.absoluteString.contains("%"), callback.fragment == nil,
+              let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems,
+              items.count == 2, items.contains(URLQueryItem(name: "state", value: state)),
+              let result = items.first(where: { $0.name != "state" }), let value = result.value
+        else { throw WanderError.invalidCallback }
+        switch (result.name, value) {
+        case ("code", _):
+            guard value.utf8.count == 64,
+                  value.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
+            else { throw WanderError.invalidCallback }
+            return value
+        case ("error", "denied"):
+            throw WanderError.message("Für dieses Konto fehlt die Freigabe für WanderNavi.")
+        case ("error", "unavailable"):
+            throw WanderError.message("Authentik ist gerade nicht erreichbar. Bitte versuche es später erneut.")
+        case ("error", "failed"):
+            throw WanderError.message("Die Anmeldung ist fehlgeschlagen. Bitte melde dich erneut an.")
+        default:
+            throw WanderError.invalidCallback
+        }
+    }
+
+    func exchangeRequest(on server: ServerConfiguration, code: String, csrf: String) throws -> URLRequest {
+        let body = try JSONEncoder().encode(["code": code, "verifier": verifier])
+        return try server.request("/api/auth/exchange", body: body, csrf: csrf)
+    }
+}
+
 struct ServerConfiguration: Equatable {
     let origin: URL
-    let authentik: URL?
 
-    init(origin: String, authentik: String = "") throws {
+    init(origin: String) throws {
         self.origin = try Self.parse(origin)
-        self.authentik = authentik.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? nil : try Self.parse(authentik)
     }
 
     private static func parse(_ text: String) throws -> URL {
@@ -174,23 +225,9 @@ struct ServerConfiguration: Equatable {
         return url
     }
 
-    func matches(_ url: URL, origin: URL) -> Bool {
+    private func matches(_ url: URL) -> Bool {
         url.scheme?.lowercased() == "https" && url.user == nil && url.password == nil &&
             url.host?.lowercased() == origin.host?.lowercased() && (url.port ?? 443) == (origin.port ?? 443)
-    }
-
-    enum LoginDestination { case allow, complete, reject }
-
-    func destination(_ url: URL) -> LoginDestination {
-        if matches(url, origin: origin) {
-            switch url.path {
-            case "", "/": return .complete
-            case "/auth/login", "/auth/login/", "/auth/callback", "/auth/callback/": return .allow
-            default: break
-            }
-        }
-        if let authentik, matches(url, origin: authentik) { return .allow }
-        return .reject
     }
 
     func djangoCookie(in cookies: [HTTPCookie]) -> HTTPCookie? {
@@ -203,7 +240,7 @@ struct ServerConfiguration: Equatable {
     func request(_ path: String, body: Data? = nil, csrf: String? = nil,
                  contentType: String = "application/json") throws -> URLRequest {
         guard path.hasPrefix("/api/"), !path.contains(".."), !path.contains("\\"),
-              let url = URL(string: origin.absoluteString + path), matches(url, origin: origin)
+              let url = URL(string: origin.absoluteString + path), matches(url)
         else { throw WanderError.origin }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("application/json", forHTTPHeaderField: "Accept")

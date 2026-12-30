@@ -21,14 +21,17 @@ struct ArchiveView: View {
             } footer: {
                 if !recorder.recordings.isEmpty {
                     Text("Lokale Aufzeichnungen sind für alle Benutzer dieses iPhones sichtbar. Sie werden erst nach deiner Bestätigung hochgeladen.")
+                        .foregroundStyle(WanderTheme.mutedText)
                 }
-            }
+            }.wanderRow()
         }
+        .wanderList()
         .navigationTitle("Aufzeichnungen")
         .overlay {
             if recorder.recordings.isEmpty {
                 ContentUnavailableView("Noch keine GPX-Tracks", systemImage: "figure.hiking",
-                                       description: Text("Starte und beende eine Aufzeichnung auf der Karte."))
+                                       description: Text("Starte und beende eine Aufzeichnung auf der Karte.").foregroundStyle(WanderTheme.mutedText))
+                    .foregroundStyle(WanderTheme.text)
             }
         }
         .confirmationDialog("Aufzeichnung vom iPhone löschen?", isPresented: .init(
@@ -50,22 +53,26 @@ private struct TrackDetails: View {
         List {
             if let track {
                 TrailMap(tour: nil, recording: track, tiles: nil, centerRequest: 0, archived: true)
-                    .frame(height: 270).listRowInsets(EdgeInsets())
+                    .frame(height: 270).listRowInsets(EdgeInsets()).wanderRow()
                 Metrics(distance: track.distance, seconds: track.duration(at: .now), ascent: track.ascent)
-                LabeledContent("GPS-Punkte", value: String(track.pointCount))
-                LabeledContent("Abschnitte", value: String(track.segments.count))
+                    .wanderRow()
+                LabeledContent("GPS-Punkte", value: String(track.pointCount)).wanderRow()
+                LabeledContent("Abschnitte", value: String(track.segments.count)).wanderRow()
             }
             if let file {
                 ShareLink(item: file) { Label("GPX teilen oder sichern", systemImage: "square.and.arrow.up") }
+                    .wanderRow()
                 if server.signedIn {
                     NavigationLink { VisitUpload(summary: summary, file: file) } label: {
                         Label("Ins Tourenbuch übertragen", systemImage: "book.closed")
-                    }.disabled(summary.pointCount < 2)
+                    }.disabled(summary.pointCount < 2).wanderRow()
                 } else {
                     Text("Melde dich unter „Server“ an, um die GPX einer Tour zuzuordnen.").font(.footnote)
+                        .foregroundStyle(WanderTheme.mutedText).wanderRow()
                 }
             }
         }
+        .wanderList()
         .navigationTitle(summary.startedAt.formatted(date: .numeric, time: .shortened))
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -89,15 +96,16 @@ private struct VisitUpload: View {
 
     var body: some View {
         List {
-            if busy { ProgressView() }
-            if let message { Text(message) }
+            if busy { ProgressView().wanderRow() }
+            if let message { Text(message).foregroundStyle(WanderTheme.error).wanderRow() }
             if sent {
-                Label("Im Tourenbuch gespeichert", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label("Im Tourenbuch gespeichert", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(WanderTheme.success).wanderRow()
             } else if let tour {
                 Section {
                     TourRow(tour: tour)
                     Button("Andere Tour wählen") { self.tour = nil; message = nil }
-                }
+                }.wanderRow()
                 Section("Begehung ohne GPX") {
                     ForEach(tour.visits.filter { $0.track == nil }) { visit in
                         Button("\(visit.date ?? "Ohne Datum") · #\(visit.id)") {
@@ -109,7 +117,7 @@ private struct VisitUpload: View {
                         visitID = nil
                         confirming = true
                     }
-                }
+                }.wanderRow()
             } else {
                 Section("Zieltour wählen") {
                     ForEach(server.tours.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }) { item in
@@ -123,9 +131,10 @@ private struct VisitUpload: View {
                             }
                         } label: { TourRow(tour: item) }
                     }
-                }.searchable(text: $query, prompt: "Tour suchen")
+                }.wanderRow().searchable(text: $query, prompt: "Tour suchen")
             }
         }
+        .wanderList()
         .navigationTitle("Tourenbuch").disabled(busy)
         .alert("Private GPX hochladen?", isPresented: $confirming) {
             Button("Hochladen") { Task { await upload() } }
