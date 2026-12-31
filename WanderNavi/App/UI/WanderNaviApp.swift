@@ -231,6 +231,12 @@ struct Dashboard: View {
     }
 
     private var visible: Bool { model.planner == nil && phase == .active }
+    private var liveGroups: [WanderGroup] {
+        let map = model.sheet == nil && model.settings.group && model.planner == nil
+        guard phase == .active, !connection, model.online, server.signedIn, map || model.sheet == .group else { return [] }
+        return server.groups
+    }
+
     private var allTours: [Tour] {
         if server.tours.isEmpty { return local.map(\.tour) }
         if model.online { return server.tours }
@@ -308,6 +314,7 @@ struct Dashboard: View {
         }
         .onChange(of: model.online) { _,online in
             if online { Task { await model.refresh(server) } }
+            else { live.stop() }
         }
         .onChange(of: connection) { _,showing in
             if !showing { Task { await model.refresh(server) } }
@@ -356,9 +363,7 @@ struct Dashboard: View {
         .task(id: "\(model.refreshID)-\(visible)-\(model.osmQuery)") {
             if visible { await model.loadOSM(server) }
         }
-        .task(id: [visible, model.settings.group, model.online, server.signedIn]) {
-            await model.followGroup(server, visible: visible)
-        }
+        .task(id: liveGroups) { await live.watch(liveGroups) }
     }
 
     private var header: some View {
@@ -438,7 +443,8 @@ struct Dashboard: View {
     private func map(tours: [Tour], places: [MapPlace]) -> some View {
         let position = recorder.location ?? model.fix
         let content = MapContentState(settings: model.settings, tours: tours, places: places, nearby: model.nearby,
-                                      photos: model.photos(tours, places), people: model.people, active: model.active,
+                                      photos: model.photos(tours, places),
+                                      people: model.settings.group && !liveGroups.isEmpty ? live.people : [], active: model.active,
                                       recording: recorder.current, position: position,
                                       compass: visible && model.sheet == nil && !connection,
                                       deviation: deviation, pin: model.pin)
@@ -555,7 +561,7 @@ struct Dashboard: View {
         switch sheet {
         case .help: HelpView()
         case .archive: ArchiveView()
-        case .group: GroupView()
+        case .group: GroupView(model: model)
         case .groups: GroupDirectory { await model.refresh(server) }
         case .search: AddressSearch(model: model)
         case .layers: Layers(model: model, ready: tiles != nil)

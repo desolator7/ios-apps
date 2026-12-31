@@ -1,6 +1,6 @@
 # Mobile Apps
 
-[WanderNavi für iPhone](WanderNavi/README.md) verbindet Karten, Tourenplanung, Fotos und GPX-Aufzeichnung. Die Live-Freigabe in Gruppen erfordert eine separat installierte Servererweiterung.
+[WanderNavi für iPhone](WanderNavi/README.md) verbindet Karten, Tourenplanung, Fotos und GPX-Aufzeichnung. Das Servermodul `wanderlive` ist in WanderNavi enthalten. Es zeigt angemeldeten Mitgliedern die aktuellen Standortfreigaben ihrer Gruppen.
 
 [WanderNavi für Android](docs/android.md) bietet die entsprechenden Funktionen ab Android 14. Die [gemeinsame Funktionsübersicht](docs/paritaet.md) beschreibt die Umsetzung, Tests und Abnahme beider Apps.
 

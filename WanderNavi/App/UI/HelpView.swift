@@ -18,6 +18,27 @@ struct HelpView: View {
                 Text("Vor dem Start")
             }
             Section {
+                topic("Einer Gruppe beitreten oder eine erstellen", symbol: "person.3", """
+                    Melde dich an und öffne „Menü“ → „Gruppen“. Unter „Gruppen entdecken“ kannst du offenen Gruppen direkt beitreten. Bei moderierten Gruppen tippe auf „Beitritt anfragen“. Die Admins entscheiden über deine Anfrage.
+
+                    Mit „Gruppe erstellen“ legst du den Namen fest und wählst „Offen“ oder „Moderiert“. Du bist dann Admin der Gruppe.
+                    """)
+                topic("Einladungen senden und annehmen", symbol: "person.badge.plus", """
+                    Öffne als Admin die Gruppe. Gib den vollständigen Benutzernamen mit exakter Groß- und Kleinschreibung ein und tippe auf „Einladung senden“. Die App zeigt keine Vorschläge und sucht weder nach E-Mail-Adressen noch nach Anzeigenamen.
+
+                    Hast du eine Einladung erhalten? Öffne in der App unter „Gruppen“ → „Einladungen“ die Gruppe und tippe auf „Einladung annehmen“.
+                    """)
+                topic("Datenschutz und Freigaben", symbol: "lock", """
+                    Alle angemeldeten Personen sehen den Gruppennamen, die Mitgliederzahl und die Beitrittsregeln. Nur Mitglieder sehen die Mitgliederliste mit Namen und Rollen. Admins sehen auch, wer den Beitritt beantragt hat oder eingeladen ist.
+
+                    Bei der Anmeldung über Authentik speichert WanderNavi deinen aktuellen Benutzernamen für Einladungen.
+
+                    Auch neue Mitglieder sehen alle für die Gruppe freigegebenen Touren und Orte samt Fotos. Deine Freigaben bleiben nach deinem Austritt bestehen. Erst nach deiner Bestätigung erhält die gewählte Gruppe auch deinen Standort.
+                    """)
+            } header: {
+                Text("Gruppen")
+            }
+            Section {
                 topic("Live navigieren oder frei aufzeichnen", symbol: "location.north.fill", """
                     Öffne eine Tour mit Strecke und tippe auf „Live navigieren“. Die Karte folgt deinem Standort. Die geplante Route ist goldgelb, deine aufgezeichnete GPX-Spur pink gestrichelt.
 
@@ -38,7 +59,7 @@ struct HelpView: View {
                 topic("Standort mit der Gruppe teilen", symbol: "person.2", """
                     Melde dich an. Tippe während der Aufzeichnung auf „Live teilen“, wähle eine Gruppe und bestätige mit „Jetzt teilen“. Die Gruppe sieht deinen Standort mit GPS-Genauigkeit. Blickrichtung und GPX-Spur bleiben privat.
 
-                    Eine Pause beendet die Freigabe. Starte sie nach „Weiter“ bei Bedarf erneut. Bei Netzverlust kann die letzte Position noch bis zu zwei Minuten sichtbar bleiben.
+                    Die Freigabe endet bei einer Pause oder nach spätestens acht Stunden. Starte sie nach „Weiter“ bei Bedarf erneut. Bei Netzverlust kann die letzte Position noch bis zu zwei Minuten sichtbar bleiben.
                     """)
             } header: {
                 Text("Unterwegs")

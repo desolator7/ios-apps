@@ -5,6 +5,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.hardware.*
 import android.location.Location
+import android.os.SystemClock
 import android.view.Surface
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +49,46 @@ import java.time.format.DateTimeFormatter
     } else Action(label,Icons.Default.Navigation) {begin()}
 }
 
+// A stalled request must not keep the previous markers visible past their lifetime.
+private suspend fun WanderModel.watchPositions(server: Api)=coroutineScope {
+    var expiry: Job?=null
+    while(isActive) {
+        val start=SystemClock.elapsedRealtime()
+        try {
+            val people=server.list("/api/live/positions")
+            ensureActive()
+            if(server!==api || !online) return@coroutineScope
+            expiry?.cancel()
+            groupIssue=""
+            positions=people.filter {
+                val remaining=it.optDouble("remaining")
+                (it.optInt("id")!=server.uid || start>=tracker.stoppedAt) &&
+                    remaining<=120 && remaining*1000>SystemClock.elapsedRealtime()-start &&
+                    it.optDouble("lat") in -90.0..90.0 && it.optDouble("lon") in -180.0..180.0
+            }
+            expiry=launch {
+                while(positions.isNotEmpty()) {
+                    val next=positions.minOf { it.getDouble("remaining")*1000 }.toLong()
+                    delay((next-(SystemClock.elapsedRealtime()-start)).coerceAtLeast(1))
+                    positions=positions.filter { it.getDouble("remaining")*1000>SystemClock.elapsedRealtime()-start }
+                }
+            }
+        } catch(e: CancellationException) {throw e} catch(e: Exception) {
+            ensureActive()
+            if(server!==api || !online) return@coroutineScope
+            expiry?.cancel()
+            positions=emptyList()
+            groupIssue=(e as? ApiError)?.message ?: "Live-Standorte konnten nicht geladen werden. Prüfe die Verbindung zum Server."
+            if(e is ApiError && e.status==401) {
+                tracker.stopSharing()
+                refresh()
+                return@coroutineScope
+            }
+        }
+        delay(15000)
+    }
+}
+
 @Composable fun LiveEffects(m: WanderModel) {
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val tracker=m.tracker
@@ -57,27 +98,22 @@ import java.time.format.DateTimeFormatter
     val route=m.active
     val course=remember(route) {route?.let(::Course)}
     val server=m.api
-    val show=m.page==Page.PEOPLE || m.option.on("group")
+    val show=m.page==Page.PEOPLE || (m.page==Page.EXPLORE && m.option.on("group") && m.preview.isEmpty())
     LaunchedEffect(server,m.online) {
         tracker.verifyAudience(server)
         if(m.online) m.launchTask {tracker.sync(m)}
+        else tracker.stopSharing()
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tracker.checkExpiry() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { m.positions=emptyList() }
+    LaunchedEffect(tracker.stoppedAt) {
+        if(tracker.stoppedAt>0) m.positions=m.positions.filter { it.optInt("id")!=server?.uid }
     }
     LaunchedEffect(show,server,m.online,lifecycle) {
         m.positions=emptyList()
-        if(!show || !m.online || server?.uid==null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while(isActive) {
-                val start=System.currentTimeMillis()
-                val people=try {m.groupIssue="";server.list("/api/live/positions")}
-                catch(e: CancellationException) {throw e} catch(e: Exception) {
-                    m.groupIssue="Live-Gruppe nicht erreichbar. Erforderliches Servermodul: wanderlive.";emptyList()
-                }
-                repeat(15) {
-                    m.positions=people.filter {it.optDouble("remaining")*1000>System.currentTimeMillis()-start}
-                    delay(1000)
-                }
-            }
-        }
+        m.groupIssue=""
+        if(!show || !m.online || server?.uid==null || server.session.rows("groups").isEmpty()) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { m.watchPositions(server) }
     }
     LaunchedEffect(fix,route) {
         m.hit=null
@@ -189,11 +225,11 @@ import java.time.format.DateTimeFormatter
     val tracker=m.tracker
     val api=m.api
     val context=LocalContext.current
-    var target by remember {mutableStateOf<JSONObject?>(null)}
+    var target by remember(api,m.online,tracker.current?.running) {mutableStateOf<JSONObject?>(null)}
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Live-Gruppe",style=MaterialTheme.typography.titleLarge)
         if(api?.uid==null) { Text("Bitte melde dich zuerst an.");return@Column }
-        if(m.groupIssue.isNotEmpty()) Text(m.groupIssue)
+        if(!m.online) { Text("Für Live-Standorte brauchst du eine Internetverbindung.");return@Column }
         val audience=tracker.audience
         if(audience!=null) {
             val current=api.session.rows("groups").firstOrNull { it.getInt("id")==audience.getInt("id") } ?: audience
@@ -201,9 +237,12 @@ import java.time.format.DateTimeFormatter
         }
         else if(tracker.current?.running==null) Text("Starte eine Aufzeichnung, um deinen Standort zu teilen.")
         else if(api.session.rows("groups").isEmpty()) Text("Dein Konto gehört keiner Gruppe an.")
-        else for(g in api.session.rows("groups")) OutlinedButton({target=g}) {Text("Mit ${g.str("name")} teilen")}
+        else for(g in api.session.rows("groups")) {
+            OutlinedButton({target=g},enabled = !tracker.starting) {Text("Mit ${g.str("name")} teilen")}
+        }
         HorizontalDivider()
-        if(m.positions.isEmpty()) Text("Keine aktuellen Positionen")
+        if(m.groupIssue.isNotEmpty()) Text(m.groupIssue,color=MaterialTheme.colorScheme.error)
+        else if(m.positions.isEmpty()) Text("Keine aktuellen Positionen")
         for (p in m.positions) TextButton({
             m.page=Page.EXPLORE;m.set("group",true);m.following=false;m.center(p.geo())
         }) {Text("${p.str("name")} · ${p.str("group")} · ±${p.optInt("accuracy")} m")}
@@ -212,8 +251,11 @@ import java.time.format.DateTimeFormatter
     }
     target?.let { group ->
         AlertDialog(onDismissRequest={target=null},title={Text("Standort mit „${group.str("name")}“ teilen?")},
-            text={Text("Die Gruppe erhält bis zu acht Stunden deinen genauen Standort und die GPS-Genauigkeit, auch bei gesperrtem Bildschirm. Eine Pause beendet die Freigabe. Ohne Aktualisierung verschwindet die letzte Position nach zwei Minuten.")},
-            confirmButton={TextButton({target=null;tracker.share(api!!,group)}){Text("Jetzt teilen")}},
+            text={Text("Auch neue Mitglieder sehen deinen Namen, deinen genauen Standort und die GPS-Genauigkeit. Diese Freigabe ersetzt eine laufende Freigabe. Sie läuft auch bei gesperrtem Bildschirm und endet bei einer Pause, nach spätestens acht Stunden oder zwei Minuten ohne Aktualisierung.")},
+            confirmButton={TextButton({
+                target=null
+                if(api!=null && api===m.api && m.online) tracker.share(api,group)
+            }){Text("Jetzt teilen")}},
             dismissButton={TextButton({target=null}){Text("Abbrechen")}})
     }
 }

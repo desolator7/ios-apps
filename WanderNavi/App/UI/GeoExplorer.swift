@@ -60,7 +60,6 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @Published var places: [MapPlace] = []
     @Published var nearby: [MapLocation] = []
     @Published var images: [String: [String: PhotoInfo]] = [:]
-    @Published var people: [GroupPosition] = []
     @Published var refreshID = 0
     @Published var tab = SectionTab.tours
     @Published var level = 0
@@ -287,27 +286,6 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
             if !Task.isCancelled { nearby = result.filter(\.valid) }
         } catch {
             if !Task.isCancelled { nearby = []; layerHint = "OSM-Orte nicht verfügbar. Bitte näher heranzoomen." }
-        }
-    }
-
-    func followGroup(_ server: WanderServer, visible: Bool) async {
-        people = []
-        guard visible, online, server.signedIn, settings.group else { return }
-        while !Task.isCancelled {
-            do {
-                let fresh = try await server.positions()
-                try Task.checkCancellation()
-                let start = Date()
-                for _ in 0..<15 {
-                    let current = fresh.filter { $0.remaining > Date().timeIntervalSince(start) }
-                    if people.count != current.count || start.timeIntervalSinceNow > -1 { people = current }
-                    try await Task.sleep(for: .seconds(1))
-                }
-            } catch {
-                if Task.isCancelled { return }
-                people = []
-                try? await Task.sleep(for: .seconds(15))
-            }
         }
     }
 

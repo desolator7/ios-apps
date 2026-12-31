@@ -8,10 +8,15 @@ final class LiveSharing: ObservableObject {
     @Published private(set) var audience: WanderGroup?
     @Published private(set) var sending = false
     @Published private(set) var sentAt: Date?
+    @Published private(set) var people: [GroupPosition] = []
+    @Published private(set) var readError: String?
     @Published var warning: String?
     private var handle: UUID?
     private var timeout: Task<Void, Never>?
     private var scope: String?
+    private var deadline = ContinuousClock.Instant.now
+    private var expires = ContinuousClock.Instant.now
+    private var stoppedAt: ContinuousClock.Instant? = .now
     private var listeners = Set<AnyCancellable>()
     private let recorder: Recorder
     private let server: WanderServer
@@ -23,7 +28,14 @@ final class LiveSharing: ObservableObject {
         recorder.$location.compactMap { $0 }.sink { [weak self] in self?.send($0) }.store(in: &listeners)
         recorder.$isRecording.filter { !$0 }.sink { [weak self] _ in self?.stop() }.store(in: &listeners)
         server.$session.sink { [weak self] session in
-            guard let self, let group = self.audience else { return }
+            guard let self else { return }
+            guard let user = session?.user, user.id == self.server.userID else {
+                self.people = []
+                self.readError = nil
+                self.stop(notify: false)
+                return
+            }
+            guard let group = self.audience else { return }
             guard let current = session?.groups?.first(where: { $0.id == group.id }) else {
                 self.stop()
                 return
@@ -34,43 +46,61 @@ final class LiveSharing: ObservableObject {
 
     func start(_ group: WanderGroup) async {
         guard !sending, audience == nil, recorder.isRecording, server.signedIn,
-              server.groups.contains(group), let scope = server.scope else { return }
+              server.groups.contains(group), let scope = server.scope, let account = server.userID else { return }
         warning = nil
         self.scope = scope
         audience = group
         sending = true
+        let started = ContinuousClock.Instant.now
+        deadline = started.advanced(by: .seconds(8 * 3600))
         do {
-            let response: LiveHandle = try await server.post("/api/live/start", data: ["group": group.id])
+            let response: LiveHandle = try await server.post("/api/live/start", data: [
+                "group": group.id, "expected_user_id": account
+            ])
             sending = false
-            guard audience?.id == group.id, recorder.isRecording, scope == server.scope else { return }
+            guard audience?.id == group.id, recorder.isRecording, scope == server.scope else {
+                // A pause or stop can finish before the start request returns.
+                close(response.handle, scope: scope)
+                return
+            }
             handle = response.handle
-            scheduleTimeout()
+            scheduleTimeout(from: started)
             recorder.setSharing(true)
             if let fix = recorder.location { send(fix) }
         } catch {
             sending = false
+            guard audience != nil else { return }
             stop()
             warning = "Freigabe konnte nicht starten. " + error.localizedDescription
         }
     }
 
     private func send(_ fix: CLLocation) {
-        guard let handle, !sending, scope == server.scope,
+        guard let handle, !sending, scope == server.scope, server.signedIn, recorder.isRecording,
+              ContinuousClock.Instant.now < expires,
               abs(fix.timestamp.timeIntervalSinceNow) < 30,
               sentAt.map({ Date().timeIntervalSince($0) >= 15 }) ?? true else { return }
         sending = true
         Task {
             defer { sending = false }
-            guard self.handle == handle, scope == server.scope else { return }
+            let started = ContinuousClock.Instant.now
+            guard self.handle == handle, scope == server.scope, let account = server.userID, started < expires else { return }
             do {
-                let _: LiveReply = try await server.post("/api/live/update", data: [
-                    "handle": handle.uuidString, "lat": fix.coordinate.latitude,
+                let result: LiveReply = try await server.post("/api/live/update", data: [
+                    "handle": handle.uuidString, "expected_user_id": account, "lat": fix.coordinate.latitude,
                     "lon": fix.coordinate.longitude, "accuracy": fix.horizontalAccuracy
                 ])
-                if self.handle == handle {
+                guard result.ok else { throw WanderError.invalidResponse }
+                if self.handle == handle, ContinuousClock.Instant.now < expires {
                     sentAt = Date()
-                    scheduleTimeout()
+                    scheduleTimeout(from: started)
                 }
+            } catch WanderError.inactiveShare {
+                guard self.handle == handle else { return }
+                stoppedAt = .now
+                people.removeAll { $0.id == server.userID }
+                stop(notify: false)
+                warning = WanderError.inactiveShare.localizedDescription
             } catch {
                 guard self.handle == handle else { return }
                 stop()
@@ -79,31 +109,89 @@ final class LiveSharing: ObservableObject {
         }
     }
 
-    private func scheduleTimeout() {
+    private func scheduleTimeout(from update: ContinuousClock.Instant) {
         timeout?.cancel()
+        expires = min(deadline, update.advanced(by: .seconds(120)))
+        let limit = expires
         timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(120)) }
+            do { try await Task.sleep(until: limit, clock: .continuous) }
             catch { return }
-            self?.stop()
-            self?.warning = "Keine aktuelle Position gesendet. Die Freigabe ist abgelaufen."
+            guard let self, !Task.isCancelled else { return }
+            self.stop()
+            self.warning = limit == self.deadline ? "Die Freigabe ist nach acht Stunden abgelaufen."
+                : "Zwei Minuten ohne aktuelle Position. Die Freigabe ist abgelaufen."
         }
     }
 
-    func stop() {
+    func stop(notify: Bool = true) {
         guard audience != nil else { return }
         timeout?.cancel()
         recorder.setSharing(false)
         audience = nil
         sentAt = nil
-        guard let handle, let scope else { return }
+        let previous = handle
         self.handle = nil
+        if notify, let previous, let scope { close(previous, scope: scope) }
+        self.scope = nil
+    }
+
+    private func close(_ key: UUID, scope: String) {
+        guard scope == server.scope, server.signedIn, let account = server.userID else { return }
+        people.removeAll { $0.id == server.userID }
+        stoppedAt = nil
         Task {
+            defer { stoppedAt = .now }
+            guard scope == server.scope, server.signedIn else { return }
             do {
-                guard scope == server.scope else { throw WanderError.authentication }
-                let _: LiveReply = try await server.post("/api/live/stop", data: ["handle": handle.uuidString])
+                let result: LiveReply = try await server.post("/api/live/stop", data: [
+                    "handle": key.uuidString, "expected_user_id": account
+                ])
+                guard result.ok else { throw WanderError.invalidResponse }
+            } catch WanderError.inactiveShare {
+                return
             } catch {
+                guard scope == server.scope, server.signedIn, audience == nil, warning == nil else { return }
                 warning = "Senden gestoppt. Die letzte Position kann noch bis zu zwei Minuten sichtbar sein."
             }
+        }
+    }
+
+    // The map and group sheet share one reader. A slow request must not extend a marker's lifetime.
+    func watch(_ groups: [WanderGroup]) async {
+        people = []
+        readError = nil
+        guard !groups.isEmpty, server.signedIn else { return }
+        let account = server.scope
+        var expiry: Task<Void, Never>?
+        defer { expiry?.cancel() }
+        while !Task.isCancelled {
+            let start = ContinuousClock.Instant.now
+            do {
+                let result = try await server.positions()
+                guard !Task.isCancelled, account == server.scope, groups == server.groups else { return }
+                expiry?.cancel()
+                let now = ContinuousClock.Instant.now
+                people = result.filter {
+                    ($0.id != server.userID || stoppedAt.map { start >= $0 } == true) &&
+                    (-90...90).contains($0.lat) && (-180...180).contains($0.lon) && (0...100_000).contains($0.accuracy) &&
+                    $0.remaining > 0 && $0.remaining <= 120 && start.advanced(by: .seconds($0.remaining)) > now
+                }
+                readError = nil
+                expiry = Task {
+                    while let next = people.map(\.remaining).min() {
+                        do { try await Task.sleep(until: start.advanced(by: .seconds(next)), clock: .continuous) }
+                        catch { return }
+                        guard !Task.isCancelled else { return }
+                        people.removeAll { start.advanced(by: .seconds($0.remaining)) <= .now }
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, account == server.scope, server.signedIn else { return }
+                expiry?.cancel()
+                people = []
+                readError = error.localizedDescription
+            }
+            try? await Task.sleep(for: .seconds(15))
         }
     }
 }
@@ -112,11 +200,8 @@ struct GroupView: View {
     @EnvironmentObject private var server: WanderServer
     @EnvironmentObject private var recorder: Recorder
     @EnvironmentObject private var live: LiveSharing
-    @Environment(\.scenePhase) private var phase
+    @ObservedObject var model: Explorer
     @State private var choice: WanderGroup?
-    @State private var people: [GroupPosition] = []
-    @State private var received = Date()
-    @State private var error: String?
     @State private var camera: MapCameraPosition = .automatic
 
     var body: some View {
@@ -127,10 +212,14 @@ struct GroupView: View {
                         .foregroundStyle(WanderTheme.success)
                     if let time = live.sentAt {
                         LabeledContent("Zuletzt gesendet") { Text(time, style: .relative) }
-                    } else { Text("Warte auf GPS …").foregroundStyle(WanderTheme.mutedText) }
+                    } else {
+                        Text(live.sending ? "Freigabe startet …" : "Warte auf GPS …").foregroundStyle(WanderTheme.mutedText)
+                    }
                     Button("Freigabe beenden", role: .destructive) { live.stop() }.tint(WanderTheme.error)
                 } else if !server.signedIn {
                     Text("Melde dich unter „Menü“ → „Server und Anmeldung“ an.")
+                } else if !model.online {
+                    Text("Für Live-Standorte brauchst du eine Internetverbindung.")
                 } else if !recorder.isRecording {
                     Text("Starte auf der Karte die Live-Navigation oder eine freie Aufzeichnung.")
                 } else if server.groups.isEmpty {
@@ -141,31 +230,30 @@ struct GroupView: View {
                             .disabled(live.sending)
                     }
                 }
+                if let warning = live.warning { Text(warning).foregroundStyle(WanderTheme.error) }
             } header: { Text("Standort teilen") } footer: {
                 Text("Nur die gewählte Gruppe sieht deinen letzten Standort. Eine Pause beendet die Freigabe. Die GPX-Datei bleibt auf dem iPhone.")
                     .foregroundStyle(WanderTheme.mutedText)
             }.wanderRow()
-            if server.signedIn {
+            if server.signedIn && model.online {
                 Section("Live in meinen Gruppen") {
-                    if let error { Text(error).foregroundStyle(WanderTheme.error) }
-                    TimelineView(.periodic(from: .now, by: 1)) { tick in
-                        let visible = people.filter { received.addingTimeInterval($0.remaining) > tick.date }
-                        if visible.isEmpty {
-                            Text("Keine aktuellen Positionen").foregroundStyle(WanderTheme.mutedText)
-                        } else {
-                            Map(position: $camera) {
-                                ForEach(visible) { person in
-                                    Marker(person.name, coordinate: .init(latitude: person.lat, longitude: person.lon))
-                                        .tint(WanderTheme.position)
-                                }
-                            }.frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 14))
-                            ForEach(visible) { person in
-                                Button {
-                                    camera = .region(.init(center: .init(latitude: person.lat, longitude: person.lon),
-                                                           latitudinalMeters: 800, longitudinalMeters: 800))
-                                } label: {
-                                    LabeledContent(person.name, value: "\(person.group) · ±\(Int(person.accuracy)) m")
-                                }
+                    if let error = live.readError {
+                        Text(error).foregroundStyle(WanderTheme.error)
+                    } else if live.people.isEmpty {
+                        Text("Keine aktuellen Positionen").foregroundStyle(WanderTheme.mutedText)
+                    } else {
+                        Map(position: $camera) {
+                            ForEach(live.people) { person in
+                                Marker(person.name, coordinate: .init(latitude: person.lat, longitude: person.lon))
+                                    .tint(WanderTheme.position)
+                            }
+                        }.frame(height: 245).clipShape(RoundedRectangle(cornerRadius: 14))
+                        ForEach(live.people) { person in
+                            Button {
+                                camera = .region(.init(center: .init(latitude: person.lat, longitude: person.lon),
+                                                       latitudinalMeters: 800, longitudinalMeters: 800))
+                            } label: {
+                                LabeledContent(person.name, value: "\(person.group) · ±\(Int(person.accuracy)) m")
                             }
                         }
                     }
@@ -182,28 +270,12 @@ struct GroupView: View {
         .confirmationDialog("Standort mit „\(choice?.name ?? "")“ teilen?",
                             isPresented: .init(get: { choice != nil }, set: { if !$0 { choice = nil } }),
                             titleVisibility: .visible, presenting: choice) { group in
-            Button("Jetzt teilen") { Task { await live.start(group) } }
+            Button("Jetzt teilen") { Task { if model.online { await live.start(group) } } }
         } message: { _ in
-            Text("Dein genauer Standort wird auch bei gesperrtem iPhone für bis zu 8 Stunden gesendet. Ohne Aktualisierung endet die Freigabe nach 2 Minuten.")
+            Text("Auch neue Mitglieder sehen deinen Namen, deinen genauen Standort und die GPS-Genauigkeit. Diese Freigabe ersetzt eine laufende Freigabe. Sie läuft auch bei gesperrtem iPhone und endet nach spätestens acht Stunden oder zwei Minuten ohne Aktualisierung.")
         }
-        .task(id: phase == .active && server.signedIn) {
-            people = []
-            guard phase == .active, server.signedIn else { return }
-            while !Task.isCancelled {
-                let request = Date()
-                do {
-                    let result = try await server.positions()
-                    guard !Task.isCancelled else { return }
-                    received = request
-                    people = result
-                    error = nil
-                } catch {
-                    people = []
-                    self.error = error.localizedDescription + " Für Live-Gruppen muss das Servermodul wanderlive installiert sein."
-                }
-                try? await Task.sleep(for: .seconds(15))
-            }
-        }
+        .onChange(of: model.online) { _,online in if !online { choice = nil; camera = .automatic } }
+        .onChange(of: recorder.isRecording) { _,running in if !running { choice = nil } }
     }
 }
 

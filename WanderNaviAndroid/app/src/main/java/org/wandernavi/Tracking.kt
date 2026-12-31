@@ -40,9 +40,14 @@ class Tracker(private val app: Application) {
     private var sharing: Api?=null
     private var handle: String?=null
     private var timeout: Job?=null
-    private var expiry: Job?=null
+    private var deadline=0L
+    private var expires=0L
     private var lastSent=0L
     private var sending=false
+    var starting by mutableStateOf(false)
+        private set
+    var stoppedAt by mutableLongStateOf(0L)
+        private set
     var audience by mutableStateOf<JSONObject?>(null)
         private set
     init {
@@ -163,55 +168,86 @@ class Tracker(private val app: Application) {
         if(api?.scope!=routingApi?.scope) routingApi=null
         val group=audience ?: return
         if(api?.scope!=sharing?.scope || api?.session?.rows("groups")?.none { it.optInt("id")==group.optInt("id") }!=false) stopSharing()
+        else checkExpiry()
     }
     fun share(server: Api,group: JSONObject) {
-        if(audience!=null || current?.running==null || server.uid==null || group !in server.session.rows("groups")) return
+        if(starting || audience!=null || current?.running==null || server.uid==null || group !in server.session.rows("groups")) return
+        starting=true
         sharing=server
         audience=group
         worker.launch {
+            val start=SystemClock.elapsedRealtime()
             try {
-                val liveHandle=server.post("/api/live/start",json("group" to group.getInt("id"))).getString("handle")
+                val liveHandle=server.post("/api/live/start",json("group" to group.getInt("id"),
+                    "expected_user_id" to server.uid)).getString("handle")
                 if(audience!==group || sharing!==server || current?.running==null) {
-                    server.post("/api/live/stop",json("handle" to liveHandle));return@launch
+                    if(audience===group) stopSharing()
+                    server.post("/api/live/stop",json("handle" to liveHandle,"expected_user_id" to server.uid))
+                    return@launch
                 }
                 handle=liveHandle
-                expiry=worker.launch {delay(8*3600*1000L); stopSharing()}
-                schedule()
+                deadline=start+8*3600*1000L
+                schedule(start)
                 fix?.let { send(it) }
             } catch(e: Exception) {
                 if(audience===group) {
-                    warning="Freigabe nicht verfügbar. Für Live-Gruppen muss wanderlive installiert sein."
+                    warning="Freigabe konnte nicht starten. "+((e as? ApiError)?.message ?: "Prüfe die Verbindung zum Server.")
                     stopSharing()
                 }
-            }
+            } finally {starting=false}
         }
     }
-    private fun schedule() {
+    fun checkExpiry() {
+        if(handle==null || SystemClock.elapsedRealtime()<expires) return
+        warning=if(expires==deadline) "Die Freigabe ist nach acht Stunden abgelaufen."
+            else "Zwei Minuten ohne aktuelle Position. Die Freigabe ist abgelaufen."
+        stopSharing()
+    }
+    private fun schedule(start: Long) {
         timeout?.cancel()
-        timeout=worker.launch {delay(120000);warning="Freigabe ohne aktuelle Position abgelaufen.";stopSharing()}
+        expires=minOf(deadline,start+120000)
+        timeout=worker.launch {delay(expires-SystemClock.elapsedRealtime());checkExpiry()}
     }
     private fun send(pos: Location) {
+        checkExpiry()
         val server=sharing ?: return
         val key=handle ?: return
-        if(sending || System.currentTimeMillis()-lastSent<15000 || System.currentTimeMillis()-pos.time>30000) return
+        val start=SystemClock.elapsedRealtime()
+        if(sending || current?.running==null || (lastSent>0 && start-lastSent<15000) || System.currentTimeMillis()-pos.time>30000) return
         sending=true
         worker.launch {
             try {
-                server.post("/api/live/update",json("handle" to key,"lat" to pos.latitude,"lon" to pos.longitude,"accuracy" to pos.accuracy))
-                if(handle==key) {lastSent=System.currentTimeMillis();schedule()}
+                val reply=server.post("/api/live/update",json("handle" to key,"expected_user_id" to server.uid,
+                    "lat" to pos.latitude,"lon" to pos.longitude,"accuracy" to pos.accuracy))
+                require(reply.getBoolean("ok"))
+                if(handle!=key) return@launch
+                checkExpiry()
+                if(handle==key) {lastSent=SystemClock.elapsedRealtime();schedule(start)}
             } catch(e: Exception) {
-                if(handle==key) {warning="Freigabe wegen Verbindungsfehler beendet.";stopSharing()}
+                if(handle==key) {
+                    if(e is ApiError && e.status==404) {
+                        warning="Die Standortfreigabe ist nicht mehr aktiv."
+                        stoppedAt=SystemClock.elapsedRealtime()
+                        handle=null
+                    } else warning="Freigabe beendet. "+((e as? ApiError)?.message ?: "Prüfe die Verbindung zum Server.")
+                    stopSharing()
+                }
             } finally {sending=false}
         }
     }
     fun stopSharing() {
         val server=sharing
         val key=handle
-        timeout?.cancel();expiry?.cancel()
+        timeout?.cancel()
         audience=null;sharing=null;handle=null;lastSent=0L
         if(server!=null && key!=null) worker.launch {
-            try {server.post("/api/live/stop",json("handle" to key))}
-            catch(e: Exception) {warning="Senden gestoppt. Der letzte Standort bleibt bis zu zwei Minuten sichtbar."}
+            // Ignore our own marker in reads started before the stop completes.
+            stoppedAt=Long.MAX_VALUE
+            try {require(server.post("/api/live/stop",json("handle" to key,"expected_user_id" to server.uid)).getBoolean("ok"))}
+            catch(e: Exception) {
+                if((e as? ApiError)?.status!=404 && audience==null && warning.isEmpty())
+                    warning="Senden gestoppt. Die letzte Position kann noch bis zu zwei Minuten sichtbar sein."
+            } finally {stoppedAt=SystemClock.elapsedRealtime()}
         }
     }
     suspend fun edit(track: Track,delete: Boolean=false) {

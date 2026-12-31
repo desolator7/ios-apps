@@ -44,6 +44,13 @@ import androidx.compose.ui.unit.dp
             "Öffne „Touren“ und tippe neben der Suche auf den Filter. Anfangs siehst du dieses und letztes Jahr. Wähle „Alle Jahre“ für ältere Touren. Du kannst mehrere Sortierkriterien kombinieren. Die Reihenfolge bleibt beim Zurücksetzen der Filter erhalten.\n\nUnter „Orte“ kannst du nach Kategorie und Stempelstatus filtern. Ziehe die Leiste über der Liste nach oben, um mehr zu sehen.")
         Topic("Karte offline mitnehmen",Icons.Default.Download,
             "Öffne die Tour und tippe auf „Offline sichern“. Lass die App beim Laden geöffnet. Unter „Offline-Karten“ kannst du einen unterbrochenen Download fortsetzen. Prüfe vor dem Start im Flugmodus, ob die Strecke und die Topokarte sichtbar sind. Die Karte deckt nur den Bereich entlang der Tour ab.")
+        section("Gruppen")
+        Topic("Einer Gruppe beitreten oder eine erstellen",Icons.Default.Groups,
+            "Melde dich an und öffne „Menü“ → „Gruppen“. Unter „Gruppen entdecken“ kannst du offenen Gruppen direkt beitreten. Bei moderierten Gruppen tippe auf „Beitritt anfragen“. Die Admins entscheiden über deine Anfrage.\n\nMit „Gruppe erstellen“ legst du den Namen fest und wählst „Offen“ oder „Moderiert“. Du bist dann Admin der Gruppe.")
+        Topic("Einladungen senden und annehmen",Icons.Default.PersonAdd,
+            "Öffne als Admin die Gruppe. Gib den vollständigen Benutzernamen mit exakter Groß- und Kleinschreibung ein und tippe auf „Einladung senden“. Die App zeigt keine Vorschläge und sucht weder nach E-Mail-Adressen noch nach Anzeigenamen.\n\nHast du eine Einladung erhalten? Öffne in der App unter „Gruppen“ → „Einladungen“ die Gruppe und tippe auf „Einladung annehmen“.")
+        Topic("Datenschutz und Freigaben",Icons.Default.Lock,
+            "Alle angemeldeten Personen sehen den Gruppennamen, die Mitgliederzahl und die Beitrittsregeln. Nur Mitglieder sehen die Mitgliederliste mit Namen und Rollen. Admins sehen auch, wer den Beitritt beantragt hat oder eingeladen ist.\n\nBei der Anmeldung über Authentik speichert WanderNavi deinen aktuellen Benutzernamen für Einladungen.\n\nAuch neue Mitglieder sehen alle für die Gruppe freigegebenen Touren und Orte samt Fotos. Deine Freigaben bleiben nach deinem Austritt bestehen. Erst nach deiner Bestätigung erhält die gewählte Gruppe auch deinen Standort.")
         section("Unterwegs")
         Topic("Navigieren oder frei aufzeichnen",Icons.Default.Navigation,
             "Wähle bei einer Tour „Live navigieren“. Für eine freie GPX-Aufzeichnung tippe ohne aktive Tour auf den Aufnahmeknopf rechts unten. Erlaube den genauen Standort und Benachrichtigungen. Die Aufzeichnung läuft bei gesperrtem Bildschirm weiter. Mit „Pause“ und „Weiter“ trennst du zwei Abschnitte.")
@@ -54,7 +61,7 @@ import androidx.compose.ui.unit.dp
         Topic("Unterwegs umplanen",Icons.Default.Edit,
             "Öffne im Menü „Live-Route bearbeiten“. Dafür brauchst du eine Verbindung zum Server. Speichere die Änderungen im Planer und bestätige den Wechsel der aktiven Route. Die bisherige Aufzeichnung bleibt erhalten.")
         Topic("Standort mit der Gruppe teilen",Icons.Default.Groups,
-            "Tippe während der Aufzeichnung auf „Live teilen“ und wähle eine Gruppe. Nur diese Gruppe sieht deinen Standort. Bei einer Pause oder beim Beenden stoppt die Freigabe. Bei Netzverlust kann der letzte Standort noch bis zu zwei Minuten sichtbar bleiben. Die Funktion erfordert das Servermodul wanderlive.")
+            "Tippe während der Aufzeichnung auf „Live teilen“ und wähle eine Gruppe. Nur diese Gruppe sieht deinen Standort. Bei einer Pause oder beim Beenden stoppt die Freigabe. Bei Netzverlust kann der letzte Standort noch bis zu zwei Minuten sichtbar bleiben. Die Freigabe endet spätestens nach acht Stunden.")
         section("Nach der Tour")
         Topic("GPX sichern und zuordnen",Icons.Default.Terrain,
             "Beende die Aufnahme mit dem Stoppknopf. Du kannst die Spur einer neuen oder einer freien Begehung zuordnen oder lokal behalten. Bestätigte Uploads holt die App mit demselben Konto nach.\n\nUnter „GPX-Aufzeichnungen“ kannst du die Datei teilen oder sichern. Lokale Aufzeichnungen sind für alle Benutzer dieses Geräts sichtbar. Exportiere wichtige Spuren vor der Deinstallation.")

@@ -117,6 +117,9 @@ private final class Connection {
         guard let http = response as? HTTPURLResponse else { throw WanderError.invalidResponse }
         if (300...399).contains(http.statusCode) { throw WanderError.redirect }
         if http.statusCode == 401, request.url?.path != "/api/login" { throw WanderError.authentication }
+        if http.statusCode == 404, request.url?.path == "/api/live/update" || request.url?.path == "/api/live/stop" {
+            throw WanderError.inactiveShare
+        }
         if thumbnail {
             if http.statusCode == 503 { throw TourThumbnailCache.Failure.pending }
             guard http.url == request.url, http.statusCode == 200, http.mimeType == "image/webp",
@@ -378,15 +381,15 @@ final class WanderServer: ObservableObject {
         userID = nil
         persist()
         do {
-            let token: String
+            let logoutCSRF: String
             if let csrf {
-                token = csrf
+                logoutCSRF = csrf
             } else {
                 let info: WanderSession = try await client.send(client.config.request("/api/session"))
                 guard let user = info.user, user.id == previousID else { return }
-                token = info.csrf
+                logoutCSRF = info.csrf
             }
-            let _: Acknowledgment = try await client.send(client.config.request("/api/logout", body: Data("{}".utf8), csrf: token))
+            let _: Acknowledgment = try await client.send(client.config.request("/api/logout", body: Data("{}".utf8), csrf: logoutCSRF))
         } catch {
             throw WanderError.message("Auf dem iPhone abgemeldet. Die Abmeldung auf dem Server konnte nicht bestätigt werden.")
         }

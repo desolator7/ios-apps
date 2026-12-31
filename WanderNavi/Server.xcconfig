@@ -1,4 +1,4 @@
-WANDER_VERSION = 161.26.038
+WANDER_VERSION = 161.26.039
 // Optional WanderNavi host without scheme. Users may configure it on the iPhone.
 WANDER_ORIGIN =
 #include? "Private.xcconfig"

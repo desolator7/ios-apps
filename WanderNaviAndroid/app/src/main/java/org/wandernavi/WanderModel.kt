@@ -66,7 +66,11 @@ class WanderModel(val app: Application): AccountModel(app) {
     private val network=app.getSystemService(ConnectivityManager::class.java)
     private val callback=object: ConnectivityManager.NetworkCallback() {
         override fun onAvailable(n: Network) { viewModelScope.launch { if(!online) refresh() } }
-        override fun onLost(n: Network) { viewModelScope.launch { online=false; positions=emptyList() } }
+        override fun onLost(n: Network) { viewModelScope.launch {
+            online=false
+            positions=emptyList()
+            tracker.stopSharing()
+        } }
     }
     private val pref get()=stringPreferencesKey("map-"+scope.digest())
     val shownTours get()=(if(!online) offline.packs.map { it.tour } else tours).filter { option.matches(it) }
@@ -85,6 +89,8 @@ class WanderModel(val app: Application): AccountModel(app) {
         set(key,(if (v in items) items-v else items+v).joinToString(","))
     }
     override suspend fun accountChanged() {
+        tracker.verifyAudience(api)
+        groupIssue=""
         detailJob?.cancel()
         waypoint=null
         tours=emptyList(); places=emptyList(); selected=null; active=null; changing=null; preview=emptyList()

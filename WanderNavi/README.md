@@ -44,7 +44,7 @@ Im Menü unter **Offline-Karten** findest du die gespeicherten Touren. Ohne Netz
 
 Mit **GPX unzugeordnet speichern** bleibt der Track auf dem iPhone. Unter **GPX-Aufzeichnungen** kannst du ihn später einer Tour zuordnen oder mit **GPX teilen oder sichern** exportieren.
 
-**Live-Gruppe** zeigt aktuelle Positionen. Zum Senden während der Aufzeichnung wählst du eine Gruppe und bestätigst die Freigabe. Die Gruppe erhält deinen Standort mit der GPS-Genauigkeit. Blickrichtung und GPX-Datei bleiben privat. Der Link zur Gruppenansicht enthält keine Koordinaten und erfordert eine Anmeldung. Auf dem Webserver muss das separat bereitgestellte Modul `wanderlive` installiert sein.
+**Live-Gruppe** zeigt aktuelle Positionen. Zum Senden während der Aufzeichnung wählst du eine Gruppe und bestätigst die Freigabe. Die Gruppe erhält deinen Standort mit der GPS-Genauigkeit. Blickrichtung und GPX-Datei bleiben privat. Der Link zur Gruppenansicht enthält keine Koordinaten und erfordert eine Anmeldung. Das integrierte Modul `wanderlive` speichert nur den letzten Standort. Die Freigabe endet spätestens nach acht Stunden oder nach zwei Minuten ohne Aktualisierung.
 
 ## Fotos
 
