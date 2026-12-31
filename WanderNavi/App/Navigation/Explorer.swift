@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 enum MapBase: String, CaseIterable, Identifiable, Codable {
