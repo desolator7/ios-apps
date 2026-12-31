@@ -5,7 +5,7 @@ import UIKit
 
 // Keep the PWA palette in sRGB. UIKit resolves these colors again on an appearance change.
 enum WanderTheme {
-    private static func rgb(_ value: UInt32) -> UIColor {
+    static func rgb(_ value: UInt32) -> UIColor {
         UIColor(red: CGFloat(value >> 16) / 255,
                 green: CGFloat((value >> 8) & 255) / 255,
                 blue: CGFloat(value & 255) / 255, alpha: 1)
@@ -406,12 +406,19 @@ struct Dashboard: View {
             let detent: CGFloat = model.level == 0 ? 44.0 : height * (model.level == 1 ? 0.44 : 0.88)
             VStack(spacing: 0) {
                 map(tours: tours, places: places)
-                if base == .topo {
-                    Link("OpenTopoMap (CC BY-SA) · © OpenStreetMap, SRTM", destination: URL(string: "https://opentopomap.org/about")!)
-                        .font(.caption2)
-                } else if base == .open {
-                    Link("OpenFreeMap · OpenMapTiles · © OpenStreetMap", destination: URL(string: "https://openfreemap.org/")!)
-                        .font(.caption2)
+                if base == .topo || base == .open {
+                    Group {
+                        if base == .topo {
+                            Link("OpenTopoMap (CC BY-SA) · © OpenStreetMap, SRTM", destination: URL(string: "https://opentopomap.org/about")!)
+                        } else {
+                            Link("OpenFreeMap · OpenMapTiles · © OpenStreetMap", destination: URL(string: "https://openfreemap.org/")!)
+                        }
+                    }
+                    .font(.caption2)
+                    .tint(WanderTheme.secondaryText)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 2)
+                    .background(WanderTheme.bar)
                 }
                 ResultsDrawer(model: model, connect: { connection = true }, allTours: allTours,
                               tours: model.settings.tourArea ? tours.filter { model.window.contains($0) } : tours,

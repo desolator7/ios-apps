@@ -50,12 +50,52 @@ private fun vectorStyle(key: String): JSONObject {
     }
 }
 
+private fun styleDarkMap(style: JSONObject) {
+    val lines=mapOf(
+        "waterway" to "#4086ac","highway_path" to "#c5c2a8","highway_minor" to "#687e8b",
+        "highway_major_inner" to "#98a6ac","highway_major_subtle" to "#70818c",
+        "highway_motorway_inner" to "#b59977","highway_motorway_subtle" to "#897662",
+        "railway" to "#7e8290","railway_minor" to "#7e8290","railway_transit" to "#7e8290"
+    )
+    val layers=style.rows("layers")
+    for(layer in layers) {
+        val paint=layer.optJSONObject("paint") ?: JSONObject().also { layer.put("paint",it) }
+        val id=layer.str("id")
+        when(layer.str("type")) {
+            "background" -> paint.put("background-color","#111c25")
+            "fill" -> when(id) {
+                "building" -> paint.put("fill-color","#4b6071").put("fill-outline-color","#8195a3")
+                "water" -> paint.put("fill-color","#164766")
+                "landuse_park" -> paint.put("fill-color","#294b3b")
+                "landcover_wood" -> {
+                    paint.remove("fill-pattern")
+                    paint.put("fill-color","#1a4037").put("fill-opacity",0.9)
+                }
+            }
+            "line" -> lines[id]?.let { paint.put("line-color",it) }
+            "symbol" -> if(layer.optJSONObject("layout")?.has("text-field")==true) {
+                paint.put("text-color",if(id=="water_name") "#9bd8f6" else "#dce6eb")
+                    .put("text-halo-color","#101921").put("text-halo-width",1.3)
+            }
+        }
+    }
+    if(style.getJSONObject("sources").has("openmaptiles") && layers.none { it.str("source-layer")=="housenumber" }) {
+        style.getJSONArray("layers").put(json(
+            "id" to "house-numbers","type" to "symbol","source" to "openmaptiles","source-layer" to "housenumber",
+            "minzoom" to 17,"layout" to json("text-field" to JSONArray(listOf("get","housenumber")),
+                "text-font" to JSONArray(listOf("Noto Sans Regular")),"text-size" to 11),
+            "paint" to json("text-color" to "#dce6eb","text-halo-color" to "#101921","text-halo-width" to 1)
+        ))
+    }
+}
+
 private suspend fun style(base: Int,dark: Boolean,offline: Pair<String,Int>?): String = withContext(Dispatchers.IO) {
     val vector=base==0 || base==1 || base==3
     val style=if(vector) {
         val key=when { base==0 -> "bright"; dark || base==3 -> "dark"; else -> "liberty" }
         vectorStyle(key)
     } else json("version" to 8, "sources" to json(),"layers" to JSONArray())
+    if(base==1 && dark) styleDarkMap(style)
     val all=style.rows("layers")
     val ordered=JSONArray()
     if (base in 2..4) {
@@ -358,8 +398,9 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
         4 -> "OpenTopoMap · © OSM, SRTM · CC BY-SA" to "https://opentopomap.org/about"
         else -> "OpenFreeMap · OpenMapTiles · © OpenStreetMap" to "https://openfreemap.org/"
     }
-    Column(Modifier.align(Alignment.BottomEnd).background(Color.White.copy(alpha=.85f)).padding(horizontal=4.dp)) {
-        Text(label,Modifier.clickable { uri.openUri(url) },fontSize=9.sp,lineHeight=11.sp,color=navy)
-        if(base==3) Text("OpenFreeMap · OpenMapTiles · © OpenStreetMap",Modifier.clickable {uri.openUri("https://openfreemap.org/")},fontSize=9.sp,lineHeight=11.sp,color=navy)
+    val colors=MaterialTheme.colorScheme
+    Column(Modifier.align(Alignment.BottomEnd).background(colors.surface.copy(alpha=.95f)).padding(horizontal=4.dp)) {
+        Text(label,Modifier.clickable { uri.openUri(url) },fontSize=9.sp,lineHeight=11.sp,color=colors.onSurface)
+        if(base==3) Text("OpenFreeMap · OpenMapTiles · © OpenStreetMap",Modifier.clickable {uri.openUri("https://openfreemap.org/")},fontSize=9.sp,lineHeight=11.sp,color=colors.onSurface)
     }
 }

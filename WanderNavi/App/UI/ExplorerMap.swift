@@ -114,6 +114,9 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
                 map.automaticallyAdjustsContentInset = false
                 map.isRotateEnabled = false
                 map.isPitchEnabled = false
+                map.attributionButton.tintColor = UIColor(WanderTheme.text)
+                map.attributionButton.backgroundColor = UIColor(WanderTheme.bar)
+                map.attributionButton.layer.cornerRadius = 6
                 map.delegate = self
                 insertSubview(map, belowSubview: ink)
                 applied = -1
@@ -226,6 +229,7 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        if state?.appearance == .dark { styleDarkMap(style) }
         // OpenMapTiles uses name:de and name_de. Keep road shields and numbers intact.
         for case let layer as MLNSymbolStyleLayer in style.layers {
             let field = layer.text.mgl_jsonExpressionObject
@@ -235,6 +239,58 @@ final class MapSurface: UIView, MLNMapViewDelegate, UIGestureRecognizerDelegate 
             layer.text = NSExpression(mglJSONObject: localized)
         }
     }
+
+    private func styleDarkMap(_ style: MLNStyle) {
+        func color(_ rgb: UInt32) -> NSExpression { NSExpression(forConstantValue: WanderTheme.rgb(rgb)) }
+        let lines: [String: UInt32] = [
+            "waterway": 0x4086ac, "highway_path": 0xc5c2a8, "highway_minor": 0x687e8b,
+            "highway_major_inner": 0x98a6ac, "highway_major_subtle": 0x70818c,
+            "highway_motorway_inner": 0xb59977, "highway_motorway_subtle": 0x897662,
+            "railway": 0x7e8290, "railway_minor": 0x7e8290, "railway_transit": 0x7e8290
+        ]
+        for layer in style.layers {
+            if let background = layer as? MLNBackgroundStyleLayer {
+                background.backgroundColor = color(0x111c25)
+            } else if let fill = layer as? MLNFillStyleLayer {
+                switch layer.identifier {
+                case "building":
+                    fill.fillColor = color(0x4b6071)
+                    fill.fillOutlineColor = color(0x8195a3)
+                case "water": fill.fillColor = color(0x164766)
+                case "landuse_park": fill.fillColor = color(0x294b3b)
+                default: break
+                }
+            } else if let line = layer as? MLNLineStyleLayer, let rgb = lines[layer.identifier] {
+                line.lineColor = color(rgb)
+            } else if let label = layer as? MLNSymbolStyleLayer {
+                label.textColor = color(layer.identifier == "water_name" ? 0x9bd8f6 : 0xdce6eb)
+                label.textHaloColor = color(0x101921)
+                label.textHaloWidth = NSExpression(forConstantValue: 1.3)
+            }
+        }
+        guard let source = style.source(withIdentifier: "openmaptiles") else { return }
+        // A sprite pattern overrides the fill color. Tint the forest underneath it.
+        if let wood = style.layer(withIdentifier: "landcover_wood"), style.layer(withIdentifier: "forest-fill") == nil {
+            let forest = MLNFillStyleLayer(identifier: "forest-fill", source: source)
+            forest.sourceLayerIdentifier = "landcover"
+            forest.predicate = NSPredicate(format: "%K == %@", "class", "wood")
+            forest.minimumZoomLevel = wood.minimumZoomLevel
+            forest.fillColor = color(0x1a4037)
+            style.insertLayer(forest, below: wood)
+        }
+        guard !style.layers.contains(where: { ($0 as? MLNSymbolStyleLayer)?.sourceLayerIdentifier == "housenumber" }) else { return }
+        let numbers = MLNSymbolStyleLayer(identifier: "house-numbers", source: source)
+        numbers.sourceLayerIdentifier = "housenumber"
+        numbers.minimumZoomLevel = 17
+        numbers.text = NSExpression(forKeyPath: "housenumber")
+        numbers.textFontNames = NSExpression(forConstantValue: ["Noto Sans Regular"])
+        numbers.textFontSize = NSExpression(forConstantValue: 11)
+        numbers.textColor = color(0xdce6eb)
+        numbers.textHaloColor = color(0x101921)
+        numbers.textHaloWidth = NSExpression(forConstantValue: 1)
+        style.addLayer(numbers)
+    }
+
     func mapViewRegionIsChanging(_ mapView: MLNMapView) { redraw() }
     func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) { redraw(); report() }
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {

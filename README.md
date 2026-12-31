@@ -4,6 +4,8 @@
 
 [WanderNavi für Android](docs/android.md) bietet die entsprechenden Funktionen ab Android 14. Die [gemeinsame Funktionsübersicht](docs/paritaet.md) beschreibt die Umsetzung, Tests und Abnahme beider Apps.
 
+Auf beiden Plattformen fasst die Karte nahe Fotos zu Gruppen zusammen. Im Dunkelmodus hebt OpenFreeMap Gebäude, Wanderwege, Wald und Gewässer farblich hervor. Ab Zoomstufe 17 erscheinen verfügbare Hausnummern.
+
 ## Gemeinsame SideStore-Quelle
 
 Öffne in der [neuesten Veröffentlichung](../../releases/latest) die Liste **Assets**. Kopiere die Linkadresse von `apps.json` und füge sie in SideStore unter **Sources → +** ein. Die Quelle enthält WanderNavi und Hallo Welt.
