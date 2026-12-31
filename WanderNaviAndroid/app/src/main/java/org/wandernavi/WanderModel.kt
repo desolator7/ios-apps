@@ -44,6 +44,8 @@ class WanderModel(val app: Application): AccountModel(app) {
     var page by mutableStateOf(Page.EXPLORE)
     var request=JSONObject()
     var selected by mutableStateOf<Item?>(null)
+    var waypoint by mutableStateOf<WaypointMarker?>(null)
+        private set
     var active by mutableStateOf<Item?>(null)
     var changing by mutableStateOf<Item?>(null)
     var placesTab by mutableStateOf(false)
@@ -84,6 +86,7 @@ class WanderModel(val app: Application): AccountModel(app) {
     }
     override suspend fun accountChanged() {
         detailJob?.cancel()
+        waypoint=null
         tours=emptyList(); places=emptyList(); selected=null; active=null; changing=null; preview=emptyList()
         photos=JSONObject(); positions=emptyList(); panel=0f; page=Page.EXPLORE; hint=""
         option=Options(JSONObject(app.preferences.data.first()[pref] ?: "{}"))
@@ -108,6 +111,7 @@ class WanderModel(val app: Application): AccountModel(app) {
     }
     fun closeDetails() {
         val item=selected ?: return
+        if(waypoint!=null) { waypoint=null; return }
         detailJob?.cancel()
         loading=false
         if(item.tour && active?.id==item.id && tracker.current==null) active=null
@@ -115,6 +119,7 @@ class WanderModel(val app: Application): AccountModel(app) {
     }
     fun browse(places: Boolean) {
         detailJob?.cancel()
+        waypoint=null
         page=Page.EXPLORE
         if (placesTab==places && selected==null && panel>0f) panel=0f else panel=.48f
         selected=null
@@ -128,6 +133,7 @@ class WanderModel(val app: Application): AccountModel(app) {
     }
     fun select(item: Item) {
         detailJob?.cancel()
+        waypoint=null
         val previous=panel
         selected=item; page=Page.EXPLORE; panel=.44f; placesTab=!item.tour
         frame(item,camera.height/(1-previous)*(1-panel))
@@ -141,6 +147,12 @@ class WanderModel(val app: Application): AccountModel(app) {
                 if (api===server && selected===item && detail.id==item.id) { selected=detail; frame(detail) }
             } finally { if (selected===item || selected?.id==item.id) loading=false }
         }
+    }
+    fun selectWaypoint(item: Item,marker: WaypointMarker) {
+        select(item)
+        if(marker.stop==null) return
+        waypoint=marker
+        center(marker.point,maxOf(camera.zoom,15.0))
     }
     fun stamp(item: Item) = launchTask {
         val server=api ?: return@launchTask

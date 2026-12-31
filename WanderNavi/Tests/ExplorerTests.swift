@@ -37,6 +37,31 @@ final class ExplorerTests: XCTestCase {
         XCTAssertEqual(separated.groups.count, 2)
     }
 
+    func testWaypointMarkersAndRows() throws {
+        func stop(_ id: Int, _ lon: Double, _ role: String = "via", _ name: String = "") -> [String: Any] {
+            ["id": id, "lat": 0, "lon": lon, "role": role, "name": name]
+        }
+        func route(_ points: [[String: Any]], loop: Bool = false) throws -> Tour {
+            try tour(["line": [[[0, 0], [1, 0]]], "waypoints": points, "is_loop": loop])
+        }
+        let item = try route([stop(1, 0, "shape"), stop(2, 0.2, "shape"), stop(3, 0.4, "note"),
+                              stop(4, 0.7, "via", "Hütte"), stop(5, 1), stop(6, 1, "note")])
+        XCTAssertEqual(item.waypointMarkers.map(\.symbol), ["S", "3", "4", "Z", "6"])
+        XCTAssertEqual(item.waypointMarkers[1].title, "Wegpunkt 3")
+        XCTAssertEqual(item.waypointMarkers[1].stop?.role, "note")
+        XCTAssertEqual(item.waypointRows.map(\.id), [3, 4, 5, 6])
+        let single = try route([stop(1, 0.4)]).waypointMarkers
+        XCTAssertEqual(single.map(\.symbol), ["S", "Z", "1"])
+        XCTAssertNil(single.first?.stop)
+        XCTAssertEqual(try route([stop(1, 1)]).waypointMarkers.map(\.symbol), ["S", "Z"])
+        let loop = [stop(1, 0), stop(2, 0.5), stop(3, 0, "via", "Ziel")]
+        XCTAssertEqual(try route(loop, loop: true).waypointMarkers.map(\.symbol), ["S/Z", "2"])
+        XCTAssertEqual(try route(loop, loop: true).waypointRows.map(\.id), [1, 2])
+        var detailed = loop
+        detailed[2]["photos"] = ["/api/assets/1"]
+        XCTAssertEqual(try route(detailed, loop: true).waypointRows.map(\.id), [1, 2, 3])
+    }
+
     func testFittingUsesTheEntireLineAndWaypoints() throws {
         var window = MapWindow()
         let item = try tour(["line": [[[10.0, 51.0], [10.5, 51.2]]],

@@ -132,6 +132,55 @@ class Item(val raw: JSONObject,val kind: Kind=Kind.TOUR) {
         return listOfNotNull(year ?: stamp.take(4).toIntOrNull())
     }
 }
+class WaypointMarker(val point: Geo,val symbol: String,val title: String,val stop: JSONObject?=null,val endpoint: Boolean=true) {
+    val note=stop?.str("role")=="note"
+}
+
+private fun Geo.near(other: Geo?)=other!=null && abs(lon-other.lon)+abs(lat-other.lat)<.00015
+private fun Item.isLoop()=raw.optBoolean("is_loop",lines.firstOrNull()?.firstOrNull()?.near(lines.lastOrNull()?.lastOrNull())==true)
+
+// Map numbers retain the original index, including hidden shaping points.
+fun Item.waypointMarkers(): List<WaypointMarker> {
+    val start=lines.firstOrNull()?.firstOrNull()
+    val end=lines.lastOrNull()?.lastOrNull()
+    val loop=isLoop()
+    var first=stops.indexOfFirst { it.str("role")!="note" }
+    var last=stops.indexOfLast { it.str("role")!="note" }
+    if(first>=0 && first==last) {
+        val point=stops[first].geo()
+        if(start!=null && !point.near(start)) first=-1
+        if(first==last || !point.near(end)) last=-1
+    }
+    val markers=mutableListOf<WaypointMarker>()
+    if(start!=null && first<0) markers.add(WaypointMarker(start,if(loop) "S/Z" else "S",if(loop) "Start und Ziel" else "Start"))
+    if(end!=null && last<0 && !loop) markers.add(WaypointMarker(end,"Z","Ziel"))
+    for((i,stop) in stops.withIndex()) {
+        val endpoint=i==first || i==last
+        if((stop.str("role")=="shape" && !endpoint) || (loop && i==last && first>=0)) continue
+        val symbol=when { !endpoint -> (i+1).toString(); loop -> "S/Z"; i==first -> "S"; else -> "Z" }
+        markers.add(WaypointMarker(stop.geo(),symbol,stop.str("name").ifBlank { "Wegpunkt ${i+1}" },stop,endpoint))
+    }
+    return markers
+}
+
+// The list numbers visible rows. Keep a return stop with its own information.
+fun Item.waypointRows(): List<JSONObject> {
+    val visible=stops.filter { it.str("role")!="shape" }
+    if(!isLoop()) return visible
+    val route=stops.filter { it.str("role")!="note" }
+    if(route.size<3) return visible
+    val start=route.first()
+    val end=route.last()
+    if(start.str("role")=="shape" || start.geo()!=end.geo()) return visible
+    val name=end.str("name").trim()
+    val placeholder=Regex("""(?i)(Wegpunkt|Formpunkt)\s+\d+|-?\d{1,3}\.\d+,\s*-?\d{1,3}\.\d+""")
+    val details=(name.isNotEmpty() && name!=start.str("name") && name!="Ziel" &&
+        (!end.isNull("poi_id") || !placeholder.matches(name))) ||
+        (end.str("description").isNotBlank() && end.str("description")!=start.str("description")) ||
+        (!end.isNull("poi_id") && end.optInt("poi_id")!=start.optInt("poi_id")) || end.strings("photos").isNotEmpty()
+    return if(details) visible else visible.filterNot { it===end }
+}
+
 val sports = linkedMapOf("hike" to "Wandern","bike" to "Radfahren","mtb" to "Mountainbike","ebike" to "E-Bike","other" to "Sonstiges")
 val visibility = linkedMapOf("private" to "Privat","group" to "Gruppe","public" to "Öffentlich")
 val sortKeys = linkedMapOf("created_at" to "Erstellt","updated_at" to "Geändert","name" to "Name",

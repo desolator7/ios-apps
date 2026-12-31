@@ -318,9 +318,12 @@ struct MapContentState {
 
 /// Draw overlays in screen space to keep widths, hit areas, and ordering identical between engines.
 private final class MapInk: UIView {
-    var data: MapContentState?
+    var data: MapContentState? {
+        didSet { markers = data?.active?.waypointMarkers ?? [] }
+    }
+    private var markers: [WaypointMarker] = []
     var windowState = MapWindow()
-    private var targets: [(CGPoint, MapPick)] = []
+    private var targets: [(CGPoint, MapPick, CGFloat)] = []
     private var paths: [(CGPath, Int)] = []
     private var icons = [String: UIImage]()
     private var origin = CGPoint.zero
@@ -332,7 +335,7 @@ private final class MapInk: UIView {
     }
 
     func hit(_ p: CGPoint) -> MapPick? {
-        for (center, target) in targets.reversed() where hypot(center.x - p.x, center.y - p.y) <= 21 { return target }
+        for (center, target, radius) in targets.reversed() where hypot(center.x - p.x, center.y - p.y) <= radius { return target }
         for (line, id) in paths.reversed() {
             if line.copy(strokingWithWidth: 22, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(p) { return .tour(id) }
         }
@@ -357,9 +360,37 @@ private final class MapInk: UIView {
             let w = icon.size.width * factor, h = icon.size.height * factor
             icon.draw(in: CGRect(x: center.x-w/2, y: center.y-h/2, width: w, height: h))
         }
-        if let item { targets.append((center,item)) }
+        if let item { targets.append((center,item,21)) }
         if done { badge(CGPoint(x: center.x+r*0.8, y: center.y-r*0.8), "checkmark", UIColor(WanderTheme.check), size: size * 0.62) }
         if let label, !label.isEmpty { caption(label, at: CGPoint(x: center.x, y: center.y+r+2)) }
+    }
+
+    private func waypoint(_ marker: WaypointMarker, tour: Int, showName: Bool) {
+        let center = project(marker.point.latitude, marker.point.longitude)
+        guard bounds.insetBy(dx: -22, dy: -22).contains(center) else { return }
+        func disk(_ radius: CGFloat, _ color: UIColor) {
+            color.setFill()
+            UIBezierPath(ovalIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                        width: radius * 2, height: radius * 2)).fill()
+        }
+        disk(16, .white)
+        if !marker.endpoint { disk(14.5, UIColor(WanderTheme.night)) }
+        disk(marker.endpoint ? 14 : 12.5, marker.endpoint ? WanderTheme.rgb(0x123d4c) : UIColor(WanderTheme.gold))
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.boldSystemFont(ofSize: marker.symbol.count >= 3 ? 11 : 14),
+            .foregroundColor: marker.endpoint ? UIColor.white : UIColor(WanderTheme.night)
+        ]
+        let symbol = marker.symbol as NSString
+        let size = symbol.size(withAttributes: attributes)
+        symbol.draw(at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2), withAttributes: attributes)
+        let target = marker.stop.map { MapPick.waypoint($0.id) } ?? .tour(tour)
+        targets.append((center, target, 22))
+        if marker.stop?.role == "note" {
+            let info = CGPoint(x: center.x + 12, y: center.y - 12)
+            badge(info, "info", UIColor(WanderTheme.check), size: 16)
+            targets.append((info, target, 8))
+        }
+        if showName { caption(marker.title, at: CGPoint(x: center.x, y: center.y + 19)) }
     }
 
     private func caption(_ title: String, at point: CGPoint) {
@@ -455,15 +486,7 @@ private final class MapInk: UIView {
             }
         }
         if settings.route, let tour = data.active {
-            let stops = tour.waypoints.filter { $0.role == "via" }
-            for stop in tour.waypoints where stop.role != "shape" {
-                let isStart = stop.id == stops.first?.id
-                let isGoal = stop.id == stops.last?.id
-                let tint = isStart ? WanderTheme.mapStart : (isGoal ? WanderTheme.mapGoal : WanderTheme.waypoint)
-                let icon = stop.role == "note" ? "info" : (isStart ? "figure.hiking" : (isGoal ? "flag.fill" : "mappin"))
-                badge(project(stop.latitude,stop.longitude), icon, UIColor(tint),
-                      label: zoom >= 14 ? stop.name : nil, item: .waypoint(stop.id))
-            }
+            for marker in markers { waypoint(marker, tour: tour.id, showName: zoom >= 14) }
         }
         if settings.photos {
             var markers = PhotoMarkers(bounds: bounds)

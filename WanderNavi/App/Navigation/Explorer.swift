@@ -87,6 +87,72 @@ struct MapLocation: Hashable, Decodable, Identifiable {
     var valid: Bool { (-90...90).contains(lat) && (-180...180).contains(lon) }
 }
 
+struct WaypointMarker {
+    let point: RoutePoint
+    let symbol, title: String
+    let stop: TourWaypoint?
+    let endpoint: Bool
+}
+
+private extension RoutePoint {
+    func near(_ other: RoutePoint?) -> Bool {
+        guard let other else { return false }
+        return abs(longitude - other.longitude) + abs(latitude - other.latitude) < 0.00015
+    }
+}
+
+extension Tour {
+    private var roundTrip: Bool {
+        isLoop ?? (lines.first?.first?.near(lines.last?.last) == true)
+    }
+
+    // Map numbers retain the original index, including hidden shaping points.
+    var waypointMarkers: [WaypointMarker] {
+        let start = lines.first?.first, end = lines.last?.last, loop = roundTrip
+        var first = waypoints.firstIndex { $0.role != "note" }
+        var last = waypoints.lastIndex { $0.role != "note" }
+        if let index = first, index == last {
+            let stop = waypoints[index]
+            let point = RoutePoint(latitude: stop.latitude, longitude: stop.longitude)
+            if start != nil && !point.near(start) { first = nil }
+            if first == last || !point.near(end) { last = nil }
+        }
+        var markers: [WaypointMarker] = []
+        if let start, first == nil {
+            markers.append(.init(point: start, symbol: loop ? "S/Z" : "S",
+                                 title: loop ? "Start und Ziel" : "Start", stop: nil, endpoint: true))
+        }
+        if let end, last == nil, !loop {
+            markers.append(.init(point: end, symbol: "Z", title: "Ziel", stop: nil, endpoint: true))
+        }
+        for (i, stop) in waypoints.enumerated() {
+            let endpoint = i == first || i == last
+            if (stop.role == "shape" && !endpoint) || (loop && i == last && first != nil) { continue }
+            let symbol = endpoint ? (loop ? "S/Z" : (i == first ? "S" : "Z")) : String(i + 1)
+            let point = RoutePoint(latitude: stop.latitude, longitude: stop.longitude)
+            markers.append(.init(point: point, symbol: symbol, title: stop.name.isEmpty ? "Wegpunkt \(i + 1)" : stop.name,
+                                 stop: stop, endpoint: endpoint))
+        }
+        return markers
+    }
+
+    // The list numbers visible rows. Keep a return stop with its own information.
+    var waypointRows: [TourWaypoint] {
+        let visible = waypoints.filter { $0.role != "shape" }
+        guard roundTrip else { return visible }
+        let route = waypoints.filter { $0.role != "note" }
+        guard route.count > 2, let start = route.first, let end = route.last, start.role != "shape",
+              start.latitude == end.latitude, start.longitude == end.longitude else { return visible }
+        let name = end.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let placeholder = name.range(of: #"(?i)^((Wegpunkt|Formpunkt)\s+\d+|-?\d{1,3}\.\d+,\s*-?\d{1,3}\.\d+)$"#,
+                                     options: .regularExpression) != nil
+        let details = (!name.isEmpty && name != start.name && name != "Ziel" && (end.placeID != nil || !placeholder))
+            || (!end.description.isEmpty && end.description != start.description)
+            || (end.placeID != nil && end.placeID != start.placeID) || !end.photos.isEmpty
+        return details ? visible : visible.filter { $0.id != end.id }
+    }
+}
+
 /// The first photo anchors its group. Grid cells only limit the distance checks.
 struct PhotoMarkers {
     private let radius: CGFloat = 40

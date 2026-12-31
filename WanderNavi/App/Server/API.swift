@@ -39,6 +39,7 @@ struct RoutePoint: Codable, Hashable {
 
 struct TourWaypoint: Identifiable, Codable, Hashable {
     var id: Int
+    let placeID: Int?
     let name: String
     let description: String
     let latitude: Double
@@ -47,12 +48,13 @@ struct TourWaypoint: Identifiable, Codable, Hashable {
     let photos: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, description, role, photos, latitude = "lat", longitude = "lon"
+        case id, name, description, role, photos, latitude = "lat", longitude = "lon", placeID = "poi_id"
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(Int.self, forKey: .id)
+        placeID = try c.decodeIfPresent(Int.self, forKey: .placeID)
         name = try c.decode(String.self, forKey: .name)
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         role = try c.decodeIfPresent(String.self, forKey: .role) ?? "via"
@@ -291,7 +293,7 @@ struct ServerConfiguration: Equatable {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let raw = input.contains("://") ? input : "https://" + input
         guard let c = URLComponents(string: raw), c.scheme?.lowercased() == "https",
-              c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
+              nil == c.user, nil == c.password, c.query == nil, c.fragment == nil,
               c.path.isEmpty || c.path == "/",
               let host = c.host?.lowercased(), !host.isEmpty,
               host.range(of: #"^[a-z0-9-]+(\.[a-z0-9-]+)*$"#, options: .regularExpression) != nil,
@@ -303,7 +305,7 @@ struct ServerConfiguration: Equatable {
     }
 
     private func matches(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" && url.user == nil && url.password == nil &&
+        url.scheme?.lowercased() == "https" && nil == url.user && nil == url.password &&
             url.host?.lowercased() == origin.host?.lowercased() && (url.port ?? 443) == (origin.port ?? 443)
     }
 

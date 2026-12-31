@@ -264,7 +264,51 @@ import kotlin.math.*
     Text(listOf(distance(t.raw.optDouble("distance",0.0)),duration(t.raw.optDouble("duration",0.0)),
         "↗ ${t.raw.optInt("ascent")} m").joinToString("    "),style=MaterialTheme.typography.bodyMedium)
 }
+@Composable private fun WaypointNumber(number: String,endpoint: Boolean=false) {
+    Box(Modifier.sizeIn(minWidth=26.dp,minHeight=26.dp)
+        .background(if(endpoint) Color(0xff123d4c) else gold,RoundedCornerShape(50)).padding(horizontal=3.dp),
+        contentAlignment=Alignment.Center) {
+        Text(number,color=if(endpoint) Color.White else navy,fontWeight=FontWeight.Bold,fontSize=15.sp)
+    }
+}
+
+@Composable private fun Waypoints(m: WanderModel,item: Item) {
+    val rows=remember(item) { item.waypointRows() }
+    if(rows.isEmpty()) return
+    Text("Wegpunkte · ${rows.size}",style=MaterialTheme.typography.titleMedium)
+    for((i,stop) in rows.withIndex()) {
+        Row(Modifier.fillMaxWidth().clickable { m.following=false; m.center(stop.geo(),17.0); m.panel=.3f }
+            .heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            WaypointNumber((i+1).toString())
+            Column(Modifier.weight(1f)) {
+                Text(stop.str("name").ifBlank { "Wegpunkt ${i+1}" },fontWeight=FontWeight.SemiBold)
+                val description=stop.str("description")
+                if(description.isNotBlank()) Text(description,style=MaterialTheme.typography.bodySmall)
+            }
+            if(stop.str("role")=="note") Icon(Icons.Default.Info,"Hinweis",Modifier.size(18.dp))
+            Icon(Icons.Default.Place,"Auf der Karte zeigen",Modifier.size(18.dp))
+        }
+    }
+}
+
 @Composable fun Details(m: WanderModel,item: Item) {
+    val marker=m.waypoint
+    val stop=marker?.stop
+    if(marker!=null && stop!=null) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                IconButton(m::closeDetails) { Icon(Icons.Default.ArrowBack,"Zur Tour") }
+                WaypointNumber(marker.symbol,marker.endpoint)
+                Text(marker.title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
+                if(marker.note) Icon(Icons.Default.Info,"Hinweis")
+            }
+            if(stop.str("description").isNotBlank()) Text(stop.str("description"))
+            val photos=stop.strings("photos")
+            if(photos.isNotEmpty()) OutlinedButton({m.preview=photos}) { Icon(Icons.Default.Photo,null);Text("Fotos") }
+            if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(Item(stop,Kind.PIN))}) { Text("Im Planer öffnen") }
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
             if(item.tour) IconButton(m::closeDetails) {Icon(Icons.Default.ArrowBack,"Zur Tourenliste")}
@@ -309,11 +353,7 @@ import kotlin.math.*
                     }
                 }
             }
-            for ((i,p) in item.stops.withIndex()) if(p.str("role")!="shape") {
-                TextButton({m.center(p.geo(),17.0);m.panel=.3f}) {
-                    Text("${i+1} · "+p.str("name").ifBlank { "Wegpunkt" }+"  "+p.str("description"))
-                }
-            }
+            Waypoints(m,item)
         }
     }
 }

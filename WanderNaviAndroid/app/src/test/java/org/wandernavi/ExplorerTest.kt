@@ -15,6 +15,27 @@ class ExplorerTest {
         val area=Camera().fit(points).area
         assertTrue(points.all {it in area})
     }
+    @Test fun waypointMarkersAndRows() {
+        fun stop(id: Int,lon: Double,role: String="via",name: String="")=
+            json("id" to id,"lat" to 0,"lon" to lon,"role" to role,"name" to name)
+        fun route(points: List<JSONObject>,loop: Boolean=false)=
+            Item(json("line" to JSONArray("[[[0,0],[1,0]]]"),"waypoints" to JSONArray(points),"is_loop" to loop))
+        val item=route(listOf(stop(1,0.0,"shape"),stop(2,.2,"shape"),stop(3,.4,"note"),
+            stop(4,.7,"via","Hütte"),stop(5,1.0),stop(6,1.0,"note")))
+        assertEquals(listOf("S","3","4","Z","6"),item.waypointMarkers().map { it.symbol })
+        assertEquals("Wegpunkt 3",item.waypointMarkers()[1].title)
+        assertTrue(item.waypointMarkers()[1].note)
+        assertEquals(listOf(3,4,5,6),item.waypointRows().map { it.getInt("id") })
+        val single=route(listOf(stop(1,.4))).waypointMarkers()
+        assertEquals(listOf("S","Z","1"),single.map { it.symbol })
+        assertNull(single.first().stop)
+        assertEquals(listOf("S","Z"),route(listOf(stop(1,1.0))).waypointMarkers().map { it.symbol })
+        val loop=listOf(stop(1,0.0),stop(2,.5),stop(3,0.0,"via","Ziel"))
+        assertEquals(listOf("S/Z","2"),route(loop,true).waypointMarkers().map { it.symbol })
+        assertEquals(listOf(1,2),route(loop,true).waypointRows().map { it.getInt("id") })
+        loop.last().put("photos",JSONArray().put("/api/assets/1"))
+        assertEquals(listOf(1,2,3),route(loop,true).waypointRows().map { it.getInt("id") })
+    }
     @Test fun photoGroupsStayStableWhilePanning() {
         val camera=Camera(Geo(0.0,0.0),width=400.0,height=300.0)
         val degrees=360/camera.world

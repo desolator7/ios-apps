@@ -411,6 +411,18 @@ struct Elevation: View {
     }
 }
 
+private struct WaypointNumber: View {
+    let symbol: String
+    var endpoint = false
+
+    var body: some View {
+        Text(symbol).font(.subheadline.bold()).lineLimit(1)
+            .foregroundStyle(endpoint ? Color.white : WanderTheme.night)
+            .padding(.horizontal, 3).frame(minWidth: 26, minHeight: 26)
+            .background(endpoint ? Color(uiColor: WanderTheme.rgb(0x123d4c)) : WanderTheme.gold, in: Capsule())
+    }
+}
+
 struct ResultsDrawer: View {
     @ObservedObject var model: Explorer
     @EnvironmentObject private var server: WanderServer
@@ -425,8 +437,13 @@ struct ResultsDrawer: View {
     let plan: (PlannerRequest) -> Void
     @State private var filters = true
 
+    private var selectedMarker: WaypointMarker? {
+        guard let stop = model.waypoint else { return nil }
+        return model.selected?.waypointMarkers.first { $0.stop?.id == stop.id }
+    }
+
     private var title: String {
-        if let stop = model.waypoint { return stop.name.isEmpty ? "Wegpunkt" : stop.name }
+        if let stop = model.waypoint { return stop.name.isEmpty ? (selectedMarker?.title ?? "Wegpunkt") : stop.name }
         if let name = model.selected?.name ?? model.place?.name ?? model.pin?.name { return name }
         return model.tab.rawValue + " · \(model.tab == .tours ? tours.count : places.count)"
     }
@@ -451,7 +468,11 @@ struct ResultsDrawer: View {
                     withAnimation(.snappy) { model.level = (model.level + 1) % 3 }
                 } label: {
                     HStack {
+                        if let marker = selectedMarker {
+                            WaypointNumber(symbol: marker.symbol, endpoint: marker.endpoint)
+                        }
                         Text(title).font(.headline).lineLimit(1)
+                        if model.waypoint?.role == "note" { Image(systemName: "info.circle").accessibilityLabel("Hinweis") }
                         Spacer()
                         Image(systemName: model.level == 2 ? "chevron.down" : "chevron.up").font(.caption)
                     }.frame(height: 44).contentShape(Rectangle())
@@ -674,18 +695,37 @@ struct ResultsDrawer: View {
                     }
                 }
             }
-            ForEach(tour.waypoints.filter { $0.role != "shape" }) { stop in
-                Button(stop.name.isEmpty ? "Wegpunkt" : stop.name, systemImage: "mappin.and.ellipse") {
-                    model.waypoint = stop
-                    model.level = 1
-                    model.following = false
-                    model.center(stop.latitude, stop.longitude)
-                }.frame(minHeight: 34)
-            }
+            waypointList(tour.waypointRows)
             Divider()
             PackageControls(tour: tour)
             if recorder.current == nil && model.active?.id == tour.id {
                 Button("Route ausblenden", systemImage: "eye.slash") { model.activate(nil); model.clear() }
+            }
+        }
+    }
+
+    @ViewBuilder private func waypointList(_ stops: [TourWaypoint]) -> some View {
+        if !stops.isEmpty {
+            Text("Wegpunkte · \(stops.count)").font(.headline)
+            ForEach(Array(stops.enumerated()), id: \.element.id) { index, stop in
+                Button {
+                    model.waypoint = stop
+                    model.level = 1
+                    model.following = false
+                    model.center(stop.latitude, stop.longitude)
+                } label: {
+                    HStack(spacing: 10) {
+                        WaypointNumber(symbol: String(index + 1))
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(stop.name.isEmpty ? "Wegpunkt \(index + 1)" : stop.name).fontWeight(.semibold)
+                            if !stop.description.isEmpty {
+                                Text(stop.description).font(.footnote).foregroundStyle(WanderTheme.secondaryText)
+                            }
+                        }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                        if stop.role == "note" { Image(systemName: "info.circle").accessibilityLabel("Hinweis") }
+                        Image(systemName: "mappin.and.ellipse").accessibilityLabel("Auf der Karte zeigen")
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }
         }
     }

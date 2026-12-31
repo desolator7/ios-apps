@@ -122,7 +122,8 @@ private suspend fun style(base: Int,dark: Boolean,offline: Pair<String,Int>?): S
 fun Camera.screen(p: Geo,d: Float)=Offset(
     ((width/2+Math.IEEEremainder(p.lon-target.lon,360.0)*world/360)*d).toFloat(),
     ((height/2+(p.y()-target.y())*world)*d).toFloat())
-data class Pin(val p: Geo,val symbol: String,val color: Color,val label: String="",val angle: Double?=null,val tap: ()->Unit={})
+data class Pin(val p: Geo,val symbol: String,val color: Color,val label: String="",val angle: Double?=null,
+    val waypoint: WaypointMarker?=null,val tap: (()->Unit)?=null)
 data class Trail(val line: List<Geo>,val color: Color,val size: Float=3f,val dashed: Boolean=false,val item: Item?=null)
 
 // MapLibre requires the Android main looper even when the frame clock is supplied by a test.
@@ -148,8 +149,8 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
     val pick by rememberUpdatedState<(Geo)->Unit> { geo ->
         if (onPoint!=null) onPoint(geo) else {
             val touch=camera.screen(geo,density)
-            val pin=pins.minByOrNull { (touch-camera.screen(it.p,density)).getDistance() }
-            if (pin!=null && (touch-camera.screen(pin.p,density)).getDistance()<26*density) pin.tap()
+            val pin=pins.asReversed().filter { it.tap!=null }.minByOrNull { (touch-camera.screen(it.p,density)).getDistance() }
+            if (pin!=null && (touch-camera.screen(pin.p,density)).getDistance()<26*density) pin.tap?.invoke()
             else {
                 var minGap=18*density
                 var nearest: Item?=null
@@ -268,6 +269,22 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
             for (pin in pins) {
                 val p=camera.screen(pin.p,density)
                 if (p.x !in -80f..size.width+80 || p.y !in -80f..size.height+80) continue
+                val marker=pin.waypoint
+                if(marker!=null) {
+                    drawCircle(Color.White,16*density,p)
+                    if(!marker.endpoint) drawCircle(navy,14.5f*density,p)
+                    drawCircle(pin.color,(if(marker.endpoint) 14f else 12.5f)*density,p)
+                    val font=if(pin.symbol.length>=3) 11f else 14f
+                    label(pin.symbol,p+Offset(0f,font*.35f*density),font,if(marker.endpoint) Color.White else navy)
+                    if(marker.note) {
+                        val badge=p+Offset(12*density,-12*density)
+                        drawCircle(Color.White,8*density,badge)
+                        drawCircle(Color(0xff08658c),7*density,badge)
+                        label("i",badge+Offset(0f,4*density),12f,Color.White)
+                    }
+                    if(pin.label.isNotEmpty()) label(pin.label.take(35),p+Offset(0f,29*density),12f,navy,true)
+                    continue
+                }
                 drawCircle(Color.White,12*density,p)
                 drawCircle(pin.color,10*density,p)
                 if(pin.angle!=null) {
@@ -323,6 +340,19 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
     }
     for (p in nearby) pins.add(Pin(p.center!!,osm[p.raw.str("category")]?.take(1) ?: "i",Color(0xff0b76a7),
         if(zoom>=o.number("osmNames")) p.name else "") { m.select(p) })
+    val routes=listOfNotNull(active?.takeIf { o.on("route") },selected).distinctBy { Triple(it.kind,it.id,it.revision) }
+    for (item in routes) {
+        if (!item.tour) { pins.add(Pin(item.center!!,"●",pink,item.name) { m.select(item) }); continue }
+        item.lines.forEachIndexed { i,line ->
+            trails.add(Trail(line,if(active==null || item===active) gold else Color(0xff8456ba),5f,
+                item.segments.getOrNull(i)?.str("mode")=="straight",item))
+        }
+        val markers=remember(item) { item.waypointMarkers() }
+        for(marker in markers) {
+            pins.add(Pin(marker.point,marker.symbol,if(marker.endpoint) Color(0xff123d4c) else gold,
+                if(zoom>=14) marker.title else "",waypoint=marker) { m.selectWaypoint(item,marker) })
+        }
+    }
     if (o.on("photos")) {
         val points=remember(tours,places,active,selected,m.photos) {
             photoPoints(tours.mapNotNull { m.photos.optJSONObject(it.id.toString()) }+
@@ -333,20 +363,6 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
             val label=if(group.paths.size>1) "${group.paths.size} Fotos" else ""
             pins.add(Pin(group.point,"▣",navy,label) { m.preview=group.paths.toList() })
         }
-    }
-    for (item in listOfNotNull(active?.takeIf { o.on("route") },selected).distinct()) {
-        if (!item.tour) { pins.add(Pin(item.center!!,"●",pink,item.name) { m.select(item) }); continue }
-        item.lines.forEachIndexed { i,line ->
-            trails.add(Trail(line,if(active==null || item===active) gold else Color(0xff8456ba),5f,
-                item.segments.getOrNull(i)?.str("mode")=="straight",item))
-        }
-        item.stops.filter { it.str("role")!="shape" }.forEach { stop ->
-            pins.add(Pin(stop.geo(),"•",navy,stop.str("name")) { m.select(Item(stop,Kind.PIN)) })
-        }
-        val start=item.lines.firstOrNull()?.firstOrNull()
-        val end=item.lines.lastOrNull()?.lastOrNull()
-        if(start!=null) pins.add(Pin(start,"S",green) {m.select(item)})
-        if(end!=null && (start==null || start.distance(end)>5)) pins.add(Pin(end,"Z",Color(0xffb42a50)) {m.select(item)})
     }
     if(o.on("track")) {
         val trace=remember(m.tracker.current?.count,m.tracker.current?.id) {
