@@ -73,7 +73,7 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
     @Published var pin: MapLocation?
     @Published var active: Tour?
     @Published var waypoint: TourWaypoint?
-    @Published var preview: [String] = []
+    @Published private(set) var preview: (paths: [String], index: Int) = ([], 0)
     @Published var message: String?
     @Published var hint: String?
     @Published var loading: Int?
@@ -190,6 +190,12 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 && (settings.stamps == "Alle" || p.collected == (settings.stamps == "Gesammelt"))
                 && (q.isEmpty || [p.name,p.category,p.description,p.location].contains { $0.localizedStandardContains(q) })
         }
+    }
+
+    func showPhotos(_ paths: [String], at index: Int = 0) {
+        guard paths.indices.contains(index) else { return }
+        preview = (paths, index)
+        sheet = .photos
     }
 
     func photos(_ tours: [Tour], _ places: [MapPlace]) -> [PhotoInfo] {
@@ -373,7 +379,7 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
 
     func show(_ tour: Tour, server: WanderServer, offline: OfflineStore, recording: Bool, saved: Bool = false) async {
         clear()
-        let token = selection
+        let selectionID = selection
         tab = .tours
         if level == 0 { window.height *= 0.56 }
         level = 1
@@ -384,12 +390,12 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
         var route = tour
         if !route.isDetail {
             loading = tour.id
-            defer { if token == selection { loading = nil } }
+            defer { if selectionID == selection { loading = nil } }
             do {
                 if !online { throw URLError(.notConnectedToInternet) }
                 route = try await server.detail(tour.id)
             } catch {
-                guard token == selection else { return }
+                guard selectionID == selection else { return }
                 guard let local else {
                     message = online ? error.localizedDescription : "Für die Navigation ohne Netz musst du diese Tour vorher offline sichern."
                     return
@@ -397,7 +403,7 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
                 route = local
             }
         }
-        guard token == selection, !Task.isCancelled else { return }
+        guard selectionID == selection, !Task.isCancelled else { return }
         selected = route
         if !recording { activate(route) }
         else if saved { changeTo = route }

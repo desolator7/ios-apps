@@ -46,11 +46,10 @@ struct PhotoViewer: View {
         NavigationStack {
             TabView(selection: $index) {
                 ForEach(paths.indices, id: \.self) { i in
-                    Group {
+                    // Keep the tagged page stable while loading only the current photo and its neighbors.
+                    Color.clear.overlay {
                         if abs(index - i) <= 1 {
                             PhotoThumbnail(path: paths[i], size: 1800)
-                        } else {
-                            Color.clear
                         }
                     }.tag(i)
                 }

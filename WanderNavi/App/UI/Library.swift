@@ -705,9 +705,9 @@ struct ResultsDrawer: View {
     private func photoStrip(_ images: [String]) -> some View {
         ScrollView(.horizontal) {
             LazyHStack {
-                ForEach(images.prefix(12), id: \.self) { path in
-                    Button { model.preview = [path] + images.filter { $0 != path }; model.sheet = .photos } label: {
-                        PhotoThumbnail(path: path).frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 10))
+                ForEach(images.indices.prefix(12), id: \.self) { i in
+                    Button { model.showPhotos(images, at: i) } label: {
+                        PhotoThumbnail(path: images[i]).frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 10))
                     }
                 }
             }

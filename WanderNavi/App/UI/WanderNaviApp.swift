@@ -248,7 +248,8 @@ struct Dashboard: View {
         layout
             .sheet(item: $model.sheet) { sheet in
                 if sheet == .photos {
-                    PhotoViewer(paths: model.preview, album: previewAlbum, scope: server.scope, onChange: updatePhotos)
+                    PhotoViewer(paths: model.preview.paths, index: model.preview.index, album: previewAlbum,
+                                scope: server.scope, onChange: updatePhotos)
                 }
                 else {
                     NavigationStack {
@@ -576,12 +577,13 @@ struct Dashboard: View {
     // Only offer edits when the whole preview belongs to a known album.
     // A group of nearby map photos can span unrelated galleries.
     private var previewAlbum: PhotoAlbum? {
-        guard !model.preview.isEmpty else { return nil }
+        let paths = model.preview.paths
+        guard !paths.isEmpty else { return nil }
         if let tour = model.selected {
             let target = model.waypoint.map { PhotoTarget.waypoint(tour: tour.id, id: $0.id) } ?? .tour(tour.id)
             if let album = PhotoAlbum.albums(for: tour).first(where: { $0.id == target }),
-               Set(model.preview) == Set(album.paths) { return album }
-        } else if let place = model.place, Set(model.preview) == Set(place.photos) {
+               Set(paths) == Set(album.paths) { return album }
+        } else if let place = model.place, Set(paths) == Set(place.photos) {
             return .place(id: place.id, name: place.name, visibility: place.visibility, editable: place.editable,
                           latitude: place.lat, longitude: place.lon, photos: place.photos, photoInfo: place.photoInfo)
         }
@@ -626,7 +628,7 @@ struct Dashboard: View {
         case .place(let id):
             if let item = model.places.first(where: { $0.id == id }) { model.show(item) }
         case .location(let item): model.show(item)
-        case .photos(let paths): model.preview = paths; model.sheet = .photos
+        case .photos(let paths): model.showPhotos(paths)
         case .waypoint(let id):
             guard let route = model.active, let stop = route.waypoints.first(where: { $0.id == id }) else { return }
             model.clear()
