@@ -87,6 +87,40 @@ struct MapLocation: Hashable, Decodable, Identifiable {
     var valid: Bool { (-90...90).contains(lat) && (-180...180).contains(lon) }
 }
 
+/// The first photo anchors its group. Grid cells only limit the distance checks.
+struct PhotoMarkers {
+    private let radius: CGFloat = 40
+    private let searchBounds: CGRect
+    private var cells: [SIMD2<Int>: [Int]] = [:]
+    private(set) var groups: [(point: CGPoint, paths: [String])] = []
+
+    init(bounds: CGRect) {
+        let padding = radius + 20
+        searchBounds = bounds.insetBy(dx: -padding, dy: -padding)
+    }
+
+    mutating func add(_ path: String, at point: CGPoint) {
+        guard searchBounds.contains(point) else { return }
+        let col = Int(floor(point.x / radius)), row = Int(floor(point.y / radius))
+        var first = groups.count
+        for x in (col - 1)...(col + 1) {
+            for y in (row - 1)...(row + 1) {
+                guard let indices = cells[SIMD2(x, y)] else { continue }
+                for index in indices where index < first {
+                    let anchor = groups[index].point
+                    if hypot(anchor.x - point.x, anchor.y - point.y) < radius { first = index }
+                }
+            }
+        }
+        if first == groups.count {
+            cells[SIMD2(col, row), default: []].append(first)
+            groups.append((point, [path]))
+        } else {
+            groups[first].paths.append(path)
+        }
+    }
+}
+
 /// A north-up view in normalized Web Mercator space, independent of the map engine.
 struct MapWindow: Equatable, Codable {
     var latitude = 51.2

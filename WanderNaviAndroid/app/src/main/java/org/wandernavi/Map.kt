@@ -284,16 +284,15 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
     for (p in nearby) pins.add(Pin(p.center!!,osm[p.raw.str("category")]?.take(1) ?: "i",Color(0xff0b76a7),
         if(zoom>=o.number("osmNames")) p.name else "") { m.select(p) })
     if (o.on("photos")) {
-        val grouped=linkedMapOf<Geo,MutableSet<String>>()
-        fun add(info: JSONObject?) {
-            if (info!=null) for (path in info.keys()) {
-                val p=info.optJSONObject(path)?.optJSONObject("position") ?: continue
-                grouped.getOrPut(p.geo()) { linkedSetOf() }.add(path)
-            }
+        val points=remember(tours,places,active,selected,m.photos) {
+            photoPoints(tours.mapNotNull { m.photos.optJSONObject(it.id.toString()) }+
+                (places+listOfNotNull(active,selected)).mapNotNull { it.raw.optJSONObject("photo_info") })
         }
-        tours.forEach { add(m.photos.optJSONObject(it.id.toString())) }
-        (places+listOfNotNull(active,selected)).forEach { add(it.raw.optJSONObject("photo_info")) }
-        grouped.forEach { (point,paths) -> pins.add(Pin(point,"▣",navy) { m.preview=paths.toList() }) }
+        val groups=remember(points,m.camera) { m.camera.groupPhotos(points) }
+        for(group in groups) {
+            val label=if(group.paths.size>1) "${group.paths.size} Fotos" else ""
+            pins.add(Pin(group.point,"▣",navy,label) { m.preview=group.paths.toList() })
+        }
     }
     for (item in listOfNotNull(active?.takeIf { o.on("route") },selected).distinct()) {
         if (!item.tour) { pins.add(Pin(item.center!!,"●",pink,item.name) { m.select(item) }); continue }

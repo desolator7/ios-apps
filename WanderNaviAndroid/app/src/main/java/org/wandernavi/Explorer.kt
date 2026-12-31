@@ -17,6 +17,61 @@ data class Geo(val lat: Double, val lon: Double, val elevation: Double? = null, 
     fun asJson() = json("lat" to lat,"lon" to lon)
 }
 fun JSONObject.geo() = Geo(getDouble("lat"),getDouble("lon"))
+
+class PhotoPoint(val point: Geo,val path: String) {
+    val mercatorY=point.y()
+}
+fun photoPoints(sources: List<JSONObject>): List<PhotoPoint> {
+    val byId=sortedMapOf<Int,Photo>()
+    for(info in sources) for(path in info.keys()) {
+        val photo=runCatching { Photo(info.getJSONObject(path)) }.getOrNull() ?: continue
+        if(photo.path==path) byId[photo.id]=photo
+    }
+    val seen=mutableSetOf<Pair<Int,Geo>>()
+    return byId.values.mapNotNull { photo ->
+        val point=photo.point ?: return@mapNotNull null
+        if(seen.add(photo.original to point)) PhotoPoint(point,photo.path) else null
+    }
+}
+
+class PhotoGroup(val point: Geo,val x: Double,val y: Double) {
+    val paths=mutableListOf<String>()
+}
+fun Camera.groupPhotos(photos: List<PhotoPoint>): List<PhotoGroup> {
+    // Camera dimensions and projected distances are in dp, before display scaling.
+    val radius=40.0
+    val margin=20.0
+    val padding=radius+margin
+    val scale=world
+    val centerY=target.y()
+    val groups=mutableListOf<PhotoGroup>()
+    val cells=mutableMapOf<Pair<Int,Int>,MutableList<Int>>()
+    for(photo in photos) {
+        val x=width/2+Math.IEEEremainder(photo.point.lon-target.lon,360.0)*scale/360
+        val y=height/2+(photo.mercatorY-centerY)*scale
+        if(x < -padding || y < -padding || x>width+padding || y>height+padding) continue
+        val col=floor(x/radius).toInt()
+        val row=floor(y/radius).toInt()
+        // Grid boundaries must not decide which of two nearby anchors wins.
+        var first=groups.size
+        for(i in col-1..col+1) for(j in row-1..row+1) {
+            val indices=cells[i to j] ?: continue
+            for(index in indices) {
+                if(index>=first) break
+                val dx=groups[index].x-x
+                val dy=groups[index].y-y
+                if(dx*dx+dy*dy<radius*radius) first=index
+            }
+        }
+        if(first==groups.size) {
+            cells.getOrPut(col to row) { mutableListOf() }.add(first)
+            groups.add(PhotoGroup(photo.point,x,y))
+        }
+        groups[first].paths.add(photo.path)
+    }
+    return groups.filter { it.x>=-margin && it.y>=-margin && it.x<=width+margin && it.y<=height+margin }
+}
+
 private fun JSONArray.line() = List(length()) { i ->
     val p = getJSONArray(i)
     Geo(p.getDouble(1),p.getDouble(0),p.optDouble(2).takeIf(Double::isFinite),p.optDouble(3).takeIf(Double::isFinite))

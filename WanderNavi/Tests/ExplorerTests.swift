@@ -21,6 +21,22 @@ final class ExplorerTests: XCTestCase {
         XCTAssertFalse(window.contains(try tour([:])))
     }
 
+    func testPhotoGroupsStayStableWhilePanning() {
+        let bounds = CGRect(x: 0, y: 0, width: 400, height: 300)
+        for offset in stride(from: CGFloat(-70), through: 80, by: 0.5) {
+            var markers = PhotoMarkers(bounds: bounds)
+            for (path, x) in [("a", 124), ("b", 104), ("c", 64), ("d", 94)] {
+                markers.add(path, at: CGPoint(x: CGFloat(x) + offset, y: 80 + offset))
+            }
+            XCTAssertEqual(markers.groups.map { $0.paths }, [["a", "b", "d"], ["c"]])
+            XCTAssertEqual(markers.groups.first?.point.x, 124 + offset)
+        }
+        var separated = PhotoMarkers(bounds: bounds)
+        separated.add("a", at: CGPoint(x: 100, y: 80))
+        separated.add("b", at: CGPoint(x: 124, y: 112))
+        XCTAssertEqual(separated.groups.count, 2)
+    }
+
     func testFittingUsesTheEntireLineAndWaypoints() throws {
         var window = MapWindow()
         let item = try tour(["line": [[[10.0, 51.0], [10.5, 51.2]]],

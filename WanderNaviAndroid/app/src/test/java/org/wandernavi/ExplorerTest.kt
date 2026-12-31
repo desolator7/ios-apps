@@ -15,6 +15,24 @@ class ExplorerTest {
         val area=Camera().fit(points).area
         assertTrue(points.all {it in area})
     }
+    @Test fun photoGroupsStayStableWhilePanning() {
+        val camera=Camera(Geo(0.0,0.0),width=400.0,height=300.0)
+        val degrees=360/camera.world
+        fun photo(id: Int,x: Int,original: Int=id)=assetPath(id) to json("id" to id,"photo_id" to original,
+            "position" to Geo(0.0,(x-200)*degrees).asJson())
+        val points=photoPoints(listOf(json(photo(4,94),photo(3,64),photo(5,104,2)),json(photo(2,104),photo(1,124))))
+        fun pan(offset: Double)=camera.copy(target=Geo(0.0,-offset*degrees)).groupPhotos(points)
+        val expected=listOf(listOf(1,2,4).map(::assetPath),listOf(assetPath(3)))
+        for(step in 0..160) {
+            val groups=pan(step/2.0)
+            assertEquals(expected,groups.map { it.paths })
+            assertEquals(124+step/2.0,groups.first().x,1e-8)
+        }
+        assertEquals(expected.first(),pan(-139.0).single().paths)
+        assertTrue(pan(-200.0).isEmpty())
+        val zoomed=camera.copy(target=Geo(0.0,-100*degrees),zoom=camera.zoom+1)
+        assertEquals(3,zoomed.groupPhotos(points).size)
+    }
     @Test fun visitsAndPlansUseDifferentYears() {
         assertFalse(Options().matches(t,2026))
         assertTrue(Options().change("status","Geplant").matches(t,2026))

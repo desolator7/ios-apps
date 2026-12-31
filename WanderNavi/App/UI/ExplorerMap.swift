@@ -410,15 +410,12 @@ private final class MapInk: UIView {
             }
         }
         if settings.photos {
-            var cells: [String: (CGPoint, [String])] = [:]
+            var markers = PhotoMarkers(bounds: bounds)
             for photo in data.photos {
                 guard let p = photo.position else { continue }
-                let point = project(p.lat,p.lon)
-                guard bounds.contains(point) else { continue }
-                let key = "\(Int(point.x/40))-\(Int(point.y/40))"
-                cells[key, default:(point,[])].1.append(photo.url)
+                markers.add(photo.url, at: project(p.lat, p.lon))
             }
-            for (point,images) in cells.values {
+            for (point,images) in markers.groups {
                 badge(point, "camera.fill", UIColor(WanderTheme.night), label: images.count > 1 ? "\(images.count) Fotos" : nil,
                       item: .photos(images), size: 31)
             }
