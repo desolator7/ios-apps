@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.first
 import org.json.*
 import java.io.File
 
-enum class Page { EXPLORE, SERVER, HELP, LAYERS, SEARCH, OFFLINE, ARCHIVE, PEOPLE, PLANNER, PHOTOS }
+enum class Page { EXPLORE, SERVER, HELP, LAYERS, SEARCH, OFFLINE, ARCHIVE, PEOPLE, GROUPS, PLANNER, PHOTOS }
 data class Camera(val target: Geo=Geo(51.2,10.4),val zoom: Double=5.0,val width: Double=360.0,val height: Double=480.0) {
     val world get() = 512.0 * Math.pow(2.0,zoom)
     val area: Area get() {

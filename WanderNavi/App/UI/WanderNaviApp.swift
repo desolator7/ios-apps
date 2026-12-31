@@ -366,6 +366,9 @@ struct Dashboard: View {
             Menu {
                 Button("GPX-Aufzeichnungen", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { model.sheet = .archive }
                 Button("Offline-Karten", systemImage: "arrow.down.circle") { model.sheet = .offline }
+                if server.signedIn {
+                    Button("Gruppen", systemImage: "person.3") { model.sheet = .groups }.disabled(!model.online)
+                }
                 Button("Live-Gruppe", systemImage: "person.2") { model.sheet = .group }
                 if let tour = model.active {
                     Button("Aktive Route anzeigen", systemImage: "map") { open(tour) }
@@ -553,6 +556,7 @@ struct Dashboard: View {
         case .help: HelpView()
         case .archive: ArchiveView()
         case .group: GroupView()
+        case .groups: GroupDirectory { await model.refresh(server) }
         case .search: AddressSearch(model: model)
         case .layers: Layers(model: model, ready: tiles != nil)
         case .offline:

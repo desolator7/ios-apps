@@ -6,6 +6,10 @@
 
 Auf beiden Plattformen fasst die Karte nahe Fotos zu Gruppen zusammen. Im Dunkelmodus hebt OpenFreeMap Gebäude, Wanderwege, Wald und Gewässer farblich hervor. Ab Zoomstufe 17 erscheinen verfügbare Hausnummern.
 
+Karte und Tourenansicht zeigen Wegpunkte mit Nummern, Symbolen und Beschriftungen. Wie in der Webapp zählt die Karte unsichtbare Formpunkte mit. Die Liste nummeriert nur sichtbare Wegpunkte.
+
+Unter **Menü → Gruppen** kannst du offene und moderierte Gruppen erstellen und ihnen beitreten. Wer eine Gruppe erstellt, wird Admin und kann Mitglieder einladen, Beitrittsanfragen bearbeiten und weitere Admins ernennen. Eingeladene Personen bestätigen die Einladung in der App.
+
 ## Gemeinsame SideStore-Quelle
 
 Öffne in der [neuesten Veröffentlichung](../../releases/latest) die Liste **Assets**. Kopiere die Linkadresse von `apps.json` und füge sie in SideStore unter **Sources → +** ein. Die Quelle enthält WanderNavi und Hallo Welt.

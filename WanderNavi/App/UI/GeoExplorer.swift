@@ -45,7 +45,7 @@ struct PlaceLayer: Identifiable {
 
 enum SectionTab: String { case tours = "Touren", places = "Orte" }
 enum MapSheet: String, Identifiable {
-    case archive, group, offline, layers, search, photos, gallery, help
+    case archive, group, groups, offline, layers, search, photos, gallery, help
     var id: String { rawValue }
 }
 

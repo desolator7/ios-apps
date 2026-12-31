@@ -80,6 +80,7 @@ import kotlin.math.*
             Surface(Modifier.fillMaxSize()) {Preview(m)}
         }
     }
+    if(m.page==Page.GROUPS) { Groups(m); return }
     var menu by remember { mutableStateOf(false) }
     BackHandler(m.page!=Page.EXPLORE || m.panel>0f) {
         if (m.page!=Page.EXPLORE) m.page=Page.EXPLORE
@@ -119,6 +120,7 @@ import kotlin.math.*
                 DropdownMenu(menu,{menu=false}) {
                     fun open(page: Page) { menu=false; m.page=page }
                     DropdownMenuItem({Text("GPX-Aufzeichnungen")},{open(Page.ARCHIVE)})
+                    if(m.api?.uid!=null) DropdownMenuItem({Text("Gruppen")},{open(Page.GROUPS)},enabled=m.online)
                     DropdownMenuItem({Text("Live-Gruppe")},{open(Page.PEOPLE)})
                     m.active?.let { route ->
                         DropdownMenuItem({Text("Aktive Route anzeigen")},{menu=false;m.select(route)})

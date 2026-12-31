@@ -194,7 +194,11 @@ import java.time.format.DateTimeFormatter
         Text("Live-Gruppe",style=MaterialTheme.typography.titleLarge)
         if(api?.uid==null) { Text("Bitte melde dich zuerst an.");return@Column }
         if(m.groupIssue.isNotEmpty()) Text(m.groupIssue)
-        if(tracker.audience!=null) Button(tracker::stopSharing) {Text("Freigabe beenden · ${tracker.audience?.str("name")}")}
+        val audience=tracker.audience
+        if(audience!=null) {
+            val current=api.session.rows("groups").firstOrNull { it.getInt("id")==audience.getInt("id") } ?: audience
+            Button(tracker::stopSharing) {Text("Freigabe beenden · ${current.str("name")}")}
+        }
         else if(tracker.current?.running==null) Text("Starte eine Aufzeichnung, um deinen Standort zu teilen.")
         else if(api.session.rows("groups").isEmpty()) Text("Dein Konto gehört keiner Gruppe an.")
         else for(g in api.session.rows("groups")) OutlinedButton({target=g}) {Text("Mit ${g.str("name")} teilen")}
