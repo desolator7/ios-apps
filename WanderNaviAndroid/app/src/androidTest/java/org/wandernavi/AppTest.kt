@@ -23,6 +23,32 @@ class AppTest {
         compose.onNodeWithText("Planer").performClick()
         compose.onNodeWithText("Server und Anmeldung").assertIsDisplayed()
     }
+    @Test fun backClosesOnlyTheDisplayedRoute() {
+        val model=compose.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(compose.activity)[WanderModel::class.java]
+        }
+        val route=Item(org.json.JSONObject("""{"id":7,"name":"Runde","segments":[{"points":[[11,51],[11.01,51.01]]}]}"""))
+        val place=Item(org.json.JSONObject("""{"id":7,"name":"Hütte","lat":51,"lon":11}"""),Kind.PLACE)
+        compose.runOnIdle { model.active=route; model.select(place) }
+        compose.onNodeWithContentDescription("Details schließen").performClick()
+        compose.runOnIdle {
+            assertNull(model.selected)
+            assertSame(route,model.active)
+            model.select(Item(route.raw))
+        }
+        compose.onNodeWithContentDescription("Zur Tourenliste").performClick()
+        compose.runOnIdle {
+            assertNull(model.selected)
+            assertNull(model.active)
+            model.active=route
+            model.select(route)
+        }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle {
+            assertNull(model.selected)
+            assertNull(model.active)
+        }
+    }
     @Test fun offlineHelpIsAvailableWithoutAnAccount() {
         compose.onNodeWithContentDescription("Menü").performClick()
         compose.onNodeWithText("Hilfe").performClick()

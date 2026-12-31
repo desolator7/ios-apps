@@ -21,7 +21,7 @@ struct HelpView: View {
                 topic("Live navigieren oder frei aufzeichnen", symbol: "location.north.fill", """
                     Öffne eine Tour mit Strecke und tippe auf „Live navigieren“. Die Karte folgt deinem Standort. Die geplante Route ist goldgelb, deine aufgezeichnete GPX-Spur pink gestrichelt.
 
-                    Für eine freie Aufnahme brauchst du keine Tour. Ist noch eine Route aktiv, wähle „Menü“ → „Route schließen“. Tippe unten rechts auf den Aufnahmekreis.
+                    Für eine freie Aufnahme tippe ohne aktive Route unten rechts auf den Aufnahmekreis.
                     """)
                 topic("Richtung und Abstand zur Route", symbol: "location", """
                     Norden ist oben. Der Pfeil am blauen Punkt zeigt, in welche Richtung du dein iPhone hältst. Fehlt das Kompasssignal, kann er beim Gehen die Bewegungsrichtung anzeigen.

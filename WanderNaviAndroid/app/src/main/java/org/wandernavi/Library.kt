@@ -83,7 +83,7 @@ import kotlin.math.*
     var menu by remember { mutableStateOf(false) }
     BackHandler(m.page!=Page.EXPLORE || m.panel>0f) {
         if (m.page!=Page.EXPLORE) m.page=Page.EXPLORE
-        else if (m.selected!=null) m.selected=null else m.panel=0f
+        else if (m.selected!=null) m.closeDetails() else m.panel=0f
     }
     if(m.page==Page.PLANNER) { Planner(m); return }
     m.changing?.let { next ->
@@ -123,7 +123,6 @@ import kotlin.math.*
                     m.active?.let { route ->
                         DropdownMenuItem({Text("Aktive Route anzeigen")},{menu=false;m.select(route)})
                         DropdownMenuItem({Text("Live-Route bearbeiten")},{menu=false;m.plan(route)})
-                        if(m.tracker.current==null) DropdownMenuItem({Text("Route schließen")},{menu=false;m.active=null})
                     }
                     DropdownMenuItem({Text("Offline-Karten")},{open(Page.OFFLINE)})
                     DropdownMenuItem({Text("Server und Anmeldung")},{open(Page.SERVER)})
@@ -268,8 +267,9 @@ import kotlin.math.*
 @Composable fun Details(m: WanderModel,item: Item) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
+            if(item.tour) IconButton(m::closeDetails) {Icon(Icons.Default.ArrowBack,"Zur Tourenliste")}
             Text(item.name,Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
-            IconButton({m.selected=null}) {Icon(Icons.Default.Close,"Details schließen")}
+            if(!item.tour) IconButton(m::closeDetails) {Icon(Icons.Default.Close,"Details schließen")}
         }
         if(item.tour) Metrics(item) else {
             Text(listOf(item.raw.str("category"),item.location).filter { it.isNotEmpty() }.joinToString(" · "))

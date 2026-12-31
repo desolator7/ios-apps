@@ -437,9 +437,14 @@ struct ResultsDrawer: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 if details {
-                    Button("Zur Liste", systemImage: "chevron.left") {
+                    Button(model.waypoint == nil ? "Zur Liste" : "Zur Tour", systemImage: "chevron.left") {
                         if model.waypoint != nil { model.waypoint = nil }
-                        else { model.clear() }
+                        else {
+                            if let tour = model.selected, recorder.current == nil, model.active?.id == tour.id {
+                                model.activate(nil)
+                            }
+                            model.clear()
+                        }
                     }.frame(width: 32, height: 42)
                 }
                 Button {

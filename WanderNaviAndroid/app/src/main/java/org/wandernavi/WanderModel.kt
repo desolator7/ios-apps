@@ -106,6 +106,13 @@ class WanderModel(val app: Application): AccountModel(app) {
         val data=server.get("/api/tours/photos")
         if (server===api) photos=data
     }
+    fun closeDetails() {
+        val item=selected ?: return
+        detailJob?.cancel()
+        loading=false
+        if(item.tour && active?.id==item.id && tracker.current==null) active=null
+        selected=null
+    }
     fun browse(places: Boolean) {
         detailJob?.cancel()
         page=Page.EXPLORE

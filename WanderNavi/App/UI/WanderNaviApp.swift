@@ -370,9 +370,6 @@ struct Dashboard: View {
                 if let tour = model.active {
                     Button("Aktive Route anzeigen", systemImage: "map") { open(tour) }
                     Button("Live-Route bearbeiten", systemImage: "pencil") { edit(tour) }
-                    if recorder.current == nil {
-                        Button("Route schließen", systemImage: "xmark.circle") { model.activate(nil); model.clear() }
-                    }
                 }
                 Divider()
                 Button("Aktualisieren", systemImage: "arrow.clockwise") { Task { await model.refresh(server) } }
