@@ -28,6 +28,14 @@ def app_entry(ipa, repository, date):
                 "WanderNavi/Assets.xcassets/AppIcon.appiconset/Icon.png")
         color = "FFC327"
         description = "Touren und Orte auf der Karte entdecken, im integrierten Planer bearbeiten, Fotos hinzufügen und GPX-Aufzeichnungen als Begehungen speichern."
+    elif ipa.name == "TandoorVorrat.ipa":
+        if not info.get("NSCameraUsageDescription"):
+            raise ValueError("Missing camera usage description")
+        tag = f"tandoor-v{version}"
+        icon = (f"https://raw.githubusercontent.com/{repository}/{tag}/"
+                "TandoorVorrat/Assets.xcassets/AppIcon.appiconset/Icon.png")
+        color = "087B6B"
+        description = "Vorräte scannen, Haltbarkeitsdaten erfassen und einzelne Packungen am richtigen Ort verwalten."
     elif ipa.name == "HalloWelt.ipa":
         if version != "1.0." + os.environ["GITHUB_RUN_NUMBER"]:
             raise ValueError("Unexpected Hallo Welt version")

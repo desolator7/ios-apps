@@ -1,0 +1,48 @@
+name: Tandoor-Vorrat für iPhone
+on:
+  push:
+    branches: ['**']
+    paths: ['TandoorVorrat/**', '.github/workflows/tandoor.yml']
+  pull_request:
+    paths: ['TandoorVorrat/**', '.github/workflows/tandoor.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: TandoorVorrat
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: swift test
+      - name: iPhone-App bauen und prüfen
+        run: |
+          xcodebuild -project TandoorVorrat.xcodeproj -target TandoorVorrat -quiet \
+            -configuration Release -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/Release" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER="io.github.$GITHUB_REPOSITORY_OWNER.TandoorVorrat" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
+          mkdir Payload
+          cp -R "$RUNNER_TEMP/Release/TandoorVorrat.app" Payload/
+          app=Payload/TandoorVorrat.app
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = "io.github.$GITHUB_REPOSITORY_OWNER.TandoorVorrat"
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
+          plutil -extract CFBundleShortVersionString raw "$app/Info.plist" | grep -E '^161\.[0-9]{2}\.[0-9]+$'
+          plutil -extract NSCameraUsageDescription raw "$app/Info.plist" | grep -F EAN
+          plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$app/Info.plist" | grep -Fx tandoorvorrat
+          lipo "$app/TandoorVorrat" -verify_arch arm64
+          zip -qry TandoorVorrat.ipa Payload
+          unzip -t TandoorVorrat.ipa
+      - uses: actions/upload-artifact@v6
+        with:
+          name: TandoorVorrat-iPhone
+          path: TandoorVorrat/TandoorVorrat.ipa
+          if-no-files-found: error

@@ -1,0 +1,29 @@
+# Tandoor-Vorrat für iPhone
+
+Die native App benötigt iOS 17, Kamerazugriff und einen Tandoor-Vorratsdienst mit
+mobiler Schnittstelle. Beim ersten Start die öffentliche HTTPS-Adresse des
+Vorratsdienstes ohne Pfad eingeben und über den Systembrowser anmelden.
+
+**Scannen** liest EAN-8 und EAN-13. Nach dem Herausnehmen und erneuten Anvisieren
+erhöht sich die Anzahl der letzten Zeile. Jede Packung bleibt einzeln auswählbar.
+Bei aktiviertem MHD auf das Datum tippen. Die lokale Erkennung liest Tag, Monat
+und Jahr. Ein Tipp auf die Zeile öffnet die einzelnen Packungen.
+
+**Vorräte** zeigt die Orte des Haushalts. Nach einem Produkt suchen oder einen
+Ort auswählen, dann die einzelne Packung zum Bearbeiten öffnen.
+
+Die App speichert die Queue und den letzten bestätigten Stand getrennt je
+Server und Konto. Die Übertragung setzt beim Öffnen mit derselben Kennung fort.
+Bei unbekannten EANs prüft der Dienst zuerst seine lokalen Zuordnungen und
+Open Food Facts. In den Einstellungen lässt sich eine optionale Websuche über
+die Responses API aktivieren. Für die Fototaste stehen manuelle Eingabe,
+lokale Texterkennung mit Chat Completions und Bildauswertung über die Responses
+API zur Wahl. Die Basisadresse endet üblicherweise auf /v1. Die Schlüssel
+liegen nur im Schlüsselbund dieses Geräts. Vorschläge vor der Buchung prüfen.
+Bei nicht bestätigten Schreibvorgängen zuerst den tatsächlichen Bestand prüfen.
+
+## Build
+
+Im App-Ordner mit swift test die Kernlogik prüfen. Das Xcode-Projekt enthält
+das iPhone-Ziel TandoorVorrat. GitHub Actions baut und prüft das unsignierte
+ARM64-Paket TandoorVorrat.ipa. Der Workflow veröffentlicht keine SideStore-Version.
