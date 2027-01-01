@@ -35,7 +35,7 @@ struct PackForm: View {
         }
         if pack.job?.status == "uncertain" {
             Label("Buchung zuerst in Tandoor prüfen", systemImage: "exclamationmark.triangle")
-        } else if store.queued(pack.id) {
+        } else if store.queued(pack.id) || pack.cancelling {
             Label(store.online ? "Übertragung läuft" : "Offline gespeichert", systemImage: "clock")
         } else if pack.lookup != nil {
             ProgressView("KI-Auswertung")
@@ -201,7 +201,8 @@ struct StockScreen: View {
         .onAppear { store.refresh() }
         .sheet(item: $active) { group in
             NavigationStack {
-                List(group.lots) { lot in
+                let current = stock.articles.first(where: { $0.id == group.id })?.lots ?? []
+                List(current) { lot in
                     NavigationLink { EditLot(lot: lot) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("\(lot.quantity) · \(ShelfDate.show(lot.expires))").font(.headline)
@@ -283,6 +284,9 @@ struct EditLot: View {
             .onAppear {
                 quantity = lot.value.german
                 if let value = lot.expires { date = ShelfDate.show(value) }
+            }
+            .onChange(of: store.journal.adjustment) { _, value in
+                if value == nil { submitted = nil }
             }
             .onChange(of: store.journal.result?.seq) { _, _ in
                 if let submitted, store.journal.result?.id == submitted, store.journal.result?.booked == true { dismiss() }

@@ -80,37 +80,7 @@ enum Recognition {
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (bytes, response) = try await API.session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure("KI-Anfrage fehlgeschlagen. Anbieter, Modell und Guthaben prüfen.") }
-        return try parse(bytes, code: web ? code : nil)
+        return try ProductResponse.parse(bytes, code: web ? code : nil)
     }
 
-    static func parse(_ bytes: Data, code: String?) throws -> Proposal {
-        typealias Object = [String:Any]
-        let failure = Failure("Kein eindeutiger Treffer. Bitte Bezeichnung ergänzen.")
-        guard let result = try JSONSerialization.jsonObject(with: bytes) as? Object else { throw failure }
-        let output = result["output"] as? [Object] ?? []
-        let parts = output.flatMap { $0["content"] as? [Object] ?? [] }
-        let message = (result["choices"] as? [Object])?.first?["message"] as? Object
-        guard let text = parts.first(where: { $0["type"] as? String == "output_text" })?["text"] as? String ?? message?["content"] as? String,
-              let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
-              let data = try JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) as? Object,
-              let name = (data["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !name.isEmpty, name.count <= 128 else { throw failure }
-        var source: String?
-        if let code {
-            let sources = output.filter { $0["type"] as? String == "web_search_call" }
-                .compactMap { $0["action"] as? Object }.flatMap { $0["sources"] as? [Object] ?? [] }
-            guard data["barcode"] as? String == code, data["conflict"] as? Bool == false,
-                  let link = data["source"] as? String, let url = URL(string: link), url.scheme == "https",
-                  url.host != nil, url.user == nil, nil == url.password,
-                  sources.contains(where: { $0["url"] as? String == link }) else { throw failure }
-            source = link
-        }
-        var proposal = Details(name: name, brand: data["brand"] as? String)
-        if let unit = data["package_unit"] as? String, ["g","kg","ml","l"].contains(unit),
-           let raw = data["package_amount"], let size = Decimal.input(String(describing: raw)), size > 0, size <= 1000000 {
-            proposal.package_amount = NSDecimalNumber(decimal: size).stringValue
-            proposal.package_unit = unit
-        }
-        return Proposal(details: proposal, url: source)
-    }
 }

@@ -107,6 +107,8 @@ struct Pack: Codable, Identifiable {
     var lookup: String?
     var photoMode: String?
     var localDate: String?
+    var sent = false
+    var cancelling = false
     var title: String { draft?.name ?? job?.name ?? barcode ?? "Foto" }
     var active: Bool { job?.status != "cancelled" }
     var incoming: Bool { direction == "add" }
@@ -124,6 +126,36 @@ struct Journal: Codable {
     var currentGroup: UUID?
     var adjustment: UUID?
     var result: Job?
+    mutating func interruptLookups() -> [UUID] {
+        var images = [UUID]()
+        for i in packs.indices where ["running", "sharing"].contains(packs[i].lookup ?? "") {
+            images.append(packs[i].id)
+            if let code = packs[i].barcode, packs[i].photoMode == nil {
+                suggestions[code] = Suggestion(value: nil, until: Date().addingTimeInterval(86400))
+            }
+            packs[i].lookup = nil
+            packs[i].error = "Auswertung unterbrochen. Bitte Etikett erneut erfassen."
+        }
+        return images
+    }
+
+    mutating func dropUnsent(_ id: UUID) -> Bool {
+        guard let pack = packs.first(where: { $0.id == id }), !pack.sent && pack.job == nil else { return false }
+        packs.removeAll { $0.id == id }
+        outgoing.removeAll { $0.item == id }
+        return true
+    }
+
+    mutating func trim() {
+        let pending = Set(outgoing.map(\.item))
+        let recent = Set(packs.prefix(150).map(\.group))
+        packs.removeAll { pack in
+            guard !pending.contains(pack.id) && !pack.cancelling else { return false }
+            return !pack.active || (!recent.contains(pack.group) && pack.job?.status == "booked")
+        }
+        suggestions = suggestions.filter { $0.value.until > Date() }
+    }
+
     var groups: [[Pack]] {
         let visible = packs.filter(\.active)
         let grouped = Dictionary(grouping: visible, by: \.group)
@@ -146,6 +178,7 @@ struct Journal: Codable {
         if stream { cursor = max(cursor, state.seq) }
         if state.id == adjustment && state.seq > (result?.seq ?? -1) { result = state }
         guard let i = packs.firstIndex(where: { $0.id == state.id }), state.seq > (packs[i].job?.seq ?? -1) else { return }
+        if state.status == "failed" || state.status == "uncertain" { packs[i].cancelling = false }
         packs[i].job = state
         packs[i].error = nil
     }
@@ -159,4 +192,42 @@ struct Proposal: Codable {
 struct Suggestion: Codable {
     var value: Proposal?
     var until: Date
+}
+
+struct Failure: LocalizedError {
+    var errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+enum ProductResponse {
+    static func parse(_ bytes: Data, code: String?) throws -> Proposal {
+        typealias Object = [String:Any]
+        let failure = Failure("Kein eindeutiger Treffer. Bitte Bezeichnung ergänzen.")
+        guard let result = try JSONSerialization.jsonObject(with: bytes) as? Object else { throw failure }
+        let output = result["output"] as? [Object] ?? []
+        let parts = output.flatMap { $0["content"] as? [Object] ?? [] }
+        let message = (result["choices"] as? [Object])?.first?["message"] as? Object
+        guard let text = parts.first(where: { $0["type"] as? String == "output_text" })?["text"] as? String ?? message?["content"] as? String,
+              let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end,
+              let data = try JSONSerialization.jsonObject(with: Data(text[start...end].utf8)) as? Object,
+              let name = (data["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty, name.count <= 128 else { throw failure }
+        var source: String?
+        if let code {
+            let sources = output.filter { $0["type"] as? String == "web_search_call" }
+                .compactMap { $0["action"] as? Object }.flatMap { $0["sources"] as? [Object] ?? [] }
+            guard data["barcode"] as? String == code, data["conflict"] as? Bool == false,
+                  let link = data["source"] as? String, let url = URL(string: link), url.scheme == "https",
+                  url.host != nil, url.user == nil, nil == url.password,
+                  sources.contains(where: { $0["url"] as? String == link }) else { throw failure }
+            source = link
+        }
+        var proposal = Details(name: name, brand: data["brand"] as? String)
+        if let unit = data["package_unit"] as? String, ["g","kg","ml","l"].contains(unit),
+           let raw = data["package_amount"], let size = Decimal.input(String(describing: raw)), size > 0, size <= 1000000 {
+            proposal.package_amount = NSDecimalNumber(decimal: size).stringValue
+            proposal.package_unit = unit
+        }
+        return Proposal(details: proposal, url: source)
+    }
 }

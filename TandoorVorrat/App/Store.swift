@@ -77,7 +77,10 @@ import Network
         folder = path
         config = Secure.load(Preferences.self, localID) ?? Preferences()
         journal = log
-        for i in journal.packs.indices where journal.packs[i].lookup == "sharing" { journal.packs[i].lookup = "web" }
+        let interrupted = journal.interruptLookups()
+        for id in interrupted { discardImage(id) }
+        journal.trim()
+        persist()
         api = API(origin: origin, access: access)
         user = access
         banner = ""
@@ -87,6 +90,11 @@ import Network
         if preferences.web { _ = try preferences.target(search: true) }
         if preferences.mode != "off" { _ = try preferences.target(search: false) }
         try Secure.save(preferences, localID)
+        if config.searchEndpoint != preferences.searchEndpoint || config.searchModel != preferences.searchModel ||
+            config.web != preferences.web || config.searchKey != preferences.searchKey {
+            journal.suggestions = [:]
+            persist()
+        }
         config = preferences
     }
 
@@ -119,11 +127,8 @@ import Network
         stream = nil
         sender = nil
         refreshTask = nil
-        for i in journal.packs.indices where ["running", "sharing"].contains(journal.packs[i].lookup ?? "") {
-            discardImage(journal.packs[i].id)
-            journal.packs[i].lookup = nil
-            journal.packs[i].error = "Auswertung unterbrochen. Bitte Etikett erneut erfassen."
-        }
+        let interrupted = journal.interruptLookups()
+        for id in interrupted { discardImage(id) }
         persist()
         workers.values.forEach { $0.cancel() }
         workers.removeAll()
@@ -209,13 +214,15 @@ import Network
         if state.seq > previous, let i = index(state.id) {
             if state.status == "booked" || state.status == "cancelled" {
                 journal.packs[i].draft = nil
+                journal.packs[i].localDate = nil
                 journal.packs[i].lookup = nil
                 refresh()
-            } else if state.searchable == true, config.web, journal.packs[i].lookup == nil,
+            } else if state.status == "review", state.searchable == true, !journal.packs[i].cancelling, config.web, journal.packs[i].lookup == nil,
                       journal.packs[i].draft == nil, journal.packs[i].error == nil {
                 journal.packs[i].lookup = "web"
             }
         }
+        if state.status == "booked" || state.status == "cancelled" { journal.trim() }
         if state.id == journal.adjustment && ["booked", "failed", "uncertain"].contains(state.status) { refresh() }
         persist()
         recognize()
@@ -229,6 +236,10 @@ import Network
             var delay = 1
             while let next = journal.outgoing.first, generation == epoch && !Task.isCancelled {
                 do {
+                    if let i = index(next.item), !journal.packs[i].sent {
+                        journal.packs[i].sent = true
+                        guard persist() else { return }
+                    }
                     let job = try await api.send(next)
                     guard generation == epoch else { return }
                     journal.outgoing.removeAll { $0.id == next.id }
@@ -240,7 +251,10 @@ import Network
                     return
                 } catch API.Problem.invalid(let reason) {
                     guard generation == epoch else { return }
-                    if let i = index(next.item) { journal.packs[i].error = reason }
+                    if let i = index(next.item) {
+                        journal.packs[i].error = reason
+                        journal.packs[i].cancelling = false
+                    }
                     if journal.adjustment == next.item { journal.adjustment = nil }
                     journal.outgoing.removeAll { $0.id == next.id }
                     banner = reason
@@ -271,6 +285,7 @@ import Network
     func scan(_ code: String, copy: Pack? = nil) {
         guard location > 0 else { banner = "Zuerst einen Vorratsort wählen."; return }
         let old = journal
+        if copy == nil && pendingPhoto != nil { return }
         let cmd = Command(item: UUID(), kind: "scan", location: copy?.location ?? location,
                           direction: copy?.direction ?? direction, barcode: code)
         journal.append(cmd, to: copy?.group)
@@ -296,7 +311,10 @@ import Network
 
     func command(_ cmd: Command) {
         let old = journal
-        if let i = index(cmd.item) { journal.packs[i].error = nil }
+        if let i = index(cmd.item) {
+            journal.packs[i].error = nil
+            if cmd.kind == "confirm" { journal.packs[i].draft = cmd.details }
+        }
         journal.outgoing.append(cmd)
         guard persist() else { journal = old; return }
         send()
@@ -305,20 +323,20 @@ import Network
     func cancel(_ pack: Pack) {
         let id = pack.id
         if target == id { target = nil }
-        workers[id]?.cancel()
-        if let i = index(id) { journal.packs[i].lookup = nil }
+        guard let i = index(id), !journal.packs[i].cancelling else { return }
+        if journal.packs[i].lookup != "running" { workers[id]?.cancel() }
+        journal.packs[i].lookup = nil
         discardImage(id)
-        if pack.job == nil && (!queued(id) || (!online && sender == nil)) {
-            journal.packs.removeAll { $0.id == id }
-            journal.outgoing.removeAll { $0.item == id }
+        if journal.dropUnsent(id) {
             persist()
         } else if !journal.outgoing.contains(where: { $0.item == id && $0.kind == "cancel" }) {
+            journal.packs[i].cancelling = true
             command(Command(item: id, kind: "cancel"))
         }
     }
 
     func date(_ id: UUID, _ iso: String?) {
-        guard let i = index(id), journal.packs[i].active, journal.packs[i].incoming,
+        guard let i = index(id), journal.packs[i].active, journal.packs[i].incoming, !journal.packs[i].cancelling,
               !journal.outgoing.contains(where: { $0.item == id && $0.kind == "cancel" }) else { return }
         if journal.packs[i].barcode == nil && journal.packs[i].job == nil && !queued(id) {
             journal.packs[i].localDate = iso
@@ -370,7 +388,7 @@ import Network
                         recognize()
                     }
                 }
-                guard let i = index(id) else { return }
+                guard let i = index(id), !Task.isCancelled, journal.packs[i].lookup == mode else { return }
                 if mode == "web", let code = item.barcode {
                     if let cached = journal.suggestions[code], cached.until > Date() {
                         journal.packs[i].lookup = nil
@@ -380,12 +398,12 @@ import Network
                         persist()
                         return
                     }
-                    if journal.packs.contains(where: { $0.id != id && $0.barcode == code && $0.lookup == "running" }) {
+                    if journal.packs.contains(where: { $0.id != id && $0.barcode == code && $0.lookup == "running" && $0.photoMode == nil }) {
                         journal.packs[i].lookup = "sharing"
                         return
                     }
                 }
-                guard mode == "web" || mode == settings.mode else {
+                guard (mode == "web" && settings.web) || mode == settings.mode else {
                     journal.packs[i].lookup = nil
                     journal.packs[i].error = "KI-Modus geändert. Bitte erneut fotografieren."
                     discardImage(id)
@@ -407,7 +425,7 @@ import Network
                 for n in journal.packs.indices {
                     let row = journal.packs[n]
                     let shared = mode == "web" && row.barcode == item.barcode && row.lookup == "sharing"
-                    if (row.id == id || shared) && row.active && row.job?.booked != true {
+                    if (row.id == id || shared) && row.active && !row.cancelling && row.job?.booked != true {
                         journal.packs[n].draft = answer?.details
                         journal.packs[n].sourceURL = answer?.url
                         journal.packs[n].lookup = nil

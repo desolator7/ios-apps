@@ -70,7 +70,7 @@ struct ScannerScreen: View {
         .background(Color.canvas)
         .onAppear {
             camera.onScan = { code in
-                guard store.pendingPhoto == nil else { return }
+                guard store.pendingPhoto == nil, store.user != nil, store.tab == 0 else { return }
                 store.scan(code)
             }
             camera.onDate = { id, iso in
@@ -150,7 +150,7 @@ struct ScannerScreen: View {
     private var dateTarget: String {
         guard let id = store.target, let row = store.pack(id),
               let group = store.journal.groups.first(where: { $0.first?.group == row.group }) else { return "MHD · zuerst EAN scannen" }
-        return "\(row.title) · \(group.count)×\nAuf Datum tippen"
+        return "\(row.title) · Packung \(group.count)\nAuf Datum tippen"
     }
 }
 
@@ -163,7 +163,9 @@ struct QueueSummary: View {
         HStack {
             Label("\(done)/\(all.count) gebucht", systemImage: "checkmark.circle.fill").foregroundStyle(Color.pine)
             Spacer()
-            if !store.online { Label("Offline", systemImage: "wifi.slash").foregroundStyle(.orange) }
+            if !store.online {
+                Button { store.resume() } label: { Label("Offline", systemImage: "wifi.slash").foregroundStyle(.orange) }
+            }
             else if all.count > done + review { ProgressView().controlSize(.small); Text("\(all.count - done - review) aktiv") }
             if review > 0 { Label("\(review) prüfen", systemImage: "exclamationmark.circle").foregroundStyle(.orange) }
         }.font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
@@ -179,7 +181,7 @@ struct PackRow: View {
         let count = group.filter { $0.job?.booked == true }.count
         let review = group.contains(where: \.reviewing)
         let busy = group.contains { store.queued($0.id) || $0.lookup != nil }
-        let done = count == group.count && !busy && !review
+        let done = count == group.count && !busy && !review && !group.contains(where: \.cancelling)
         VStack(alignment: .leading, spacing: 8) {
             Button(action: open) {
                 HStack {
@@ -220,9 +222,11 @@ struct PackRow: View {
 
     private func status(_ done: Bool, _ review: Bool, _ count: Int) -> String {
         if group.contains(where: { $0.job?.status == "uncertain" }) { return "Buchung prüfen" }
+        if group.contains(where: { $0.cancelling }) { return "Wird entfernt" }
         if group.contains(where: { store.dateHint == $0.id }) { return "MHD unklar" }
         if group.contains(where: { store.queued($0.id) }) { return store.online ? "Wird gespeichert" : "Offline · gespeichert" }
         if row.lookup != nil { return !store.online ? "Offline · gespeichert" : row.photoMode == nil ? "KI-Websuche" : "Foto wird gelesen" }
+        if group.contains(where: { $0.job?.status == "failed" }) { return "Änderung prüfen" }
         if review { return "Prüfen · bestätigen" }
         if done { return "\(count)× " + (row.incoming ? "eingelagert" : "entnommen") }
         if group.count > 1 { return "\(count) von \(group.count) gebucht" }

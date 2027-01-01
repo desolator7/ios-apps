@@ -143,9 +143,17 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
             let fps: Int32 = camera.iso > 520 || ProcessInfo.processInfo.thermalState.rawValue >= 2 ? 30 : 60
             let supported = camera.activeFormat.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= Double(fps) && $0.minFrameRate <= Double(fps) }
             let interval = CMTime(value: 1, timescale: supported ? fps : 30)
-            if camera.activeVideoMinFrameDuration != interval, (try? camera.lockForConfiguration()) != nil {
-                camera.activeVideoMinFrameDuration = interval
-                camera.activeVideoMaxFrameDuration = interval
+            let legal = camera.activeFormat.videoSupportedFrameRateRanges.contains {
+                $0.minFrameDuration <= interval && interval <= $0.maxFrameDuration
+            }
+            if legal, camera.activeVideoMinFrameDuration != interval, (try? camera.lockForConfiguration()) != nil {
+                if interval > camera.activeVideoMaxFrameDuration {
+                    camera.activeVideoMaxFrameDuration = interval
+                    camera.activeVideoMinFrameDuration = interval
+                } else {
+                    camera.activeVideoMinFrameDuration = interval
+                    camera.activeVideoMaxFrameDuration = interval
+                }
                 camera.unlockForConfiguration()
             }
         }

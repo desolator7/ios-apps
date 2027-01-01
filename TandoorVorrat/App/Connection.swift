@@ -3,11 +3,6 @@ import CryptoKit
 import Security
 import SwiftUI
 
-struct Failure: LocalizedError {
-    var errorDescription: String?
-    init(_ text: String) { errorDescription = text }
-}
-
 struct Access: Codable {
     let credential, subject, username: String
 }

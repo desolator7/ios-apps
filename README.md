@@ -14,13 +14,13 @@ Unter **Menü → Gruppen** kannst du offene und moderierte Gruppen erstellen un
 
 ## Gemeinsame SideStore-Quelle
 
-Öffne in der [neuesten Veröffentlichung](../../releases/latest) die Liste **Assets**. Kopiere die Linkadresse von `apps.json` und füge sie in SideStore unter **Sources → +** ein. Die Quelle enthält WanderNavi und Hallo Welt.
+Öffne in der [neuesten Veröffentlichung](../../releases/latest) die Liste **Assets**. Kopiere die Linkadresse von `apps.json` und füge sie in SideStore unter **Sources → +** ein. Die Quelle enthält Tandoor-Vorrat, WanderNavi und Hallo Welt.
 
 ## Hallo Welt für SideStore
 
 Eine kleine SwiftUI-App für iPhone und iPad ab iOS 16. Sie benötigt keine besonderen Berechtigungen.
 
-Alternativ die [IPA herunterladen](../../releases/latest/download/HalloWelt.ipa) und über **My Apps → +** öffnen. SideStore signiert die App auf dem Gerät.
+Alternativ die [IPA herunterladen](../../releases/download/v1.0.4/HalloWelt.ipa) und über **My Apps → +** öffnen. SideStore signiert die App auf dem Gerät.
 
 Zum Testen auf **Zurückwinken** tippen. Nach „Hallo zurück!“ führt **Nochmal** zur Weltkugel zurück.
 
