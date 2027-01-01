@@ -167,6 +167,7 @@ struct Journal: Codable {
         let last = packs.first(where: \.active)
         let reuse = cmd.barcode != nil && last?.barcode == cmd.barcode && last?.location == cmd.location
             && last?.direction == cmd.direction && last?.group == currentGroup
+            && last?.cancelling == false && last?.job?.status != "failed" && last?.job?.status != "uncertain"
         let groupID = group ?? (reuse ? last?.group : nil) ?? cmd.item
         currentGroup = groupID
         packs.insert(Pack(id: cmd.item, group: groupID, direction: cmd.direction ?? "add",

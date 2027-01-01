@@ -4,8 +4,12 @@ Die native App benötigt iOS 17, Kamerazugriff und einen Tandoor-Vorratsdienst m
 mobiler Schnittstelle. Beim ersten Start die öffentliche HTTPS-Adresse des
 Vorratsdienstes ohne Pfad eingeben und über den Systembrowser anmelden.
 
-**Scannen** liest EAN-8 und EAN-13. Nach dem Herausnehmen und erneuten Anvisieren
-erhöht sich die Anzahl der letzten Zeile. Jede Packung bleibt einzeln auswählbar.
+**Scannen** liest EAN-8 und EAN-13. Solange das Schloss sichtbar ist, bleibt
+dieselbe EAN gesperrt. Eine andere EAN lässt sich sofort scannen. Für eine
+weitere gleiche Packung den Code vollständig aus dem Bild nehmen und nach
+dem Verschwinden des Schlosses erneut anvisieren oder auf **+** tippen.
+Jede Packung bleibt einzeln auswählbar. Eindeutige EANs werden sofort gebucht,
+bei unbekanntem Nettoinhalt als ein Stück.
 Bei aktiviertem MHD auf das Datum tippen. Die lokale Erkennung liest Tag, Monat
 und Jahr. Ein Tipp auf die Zeile öffnet die einzelnen Packungen.
 

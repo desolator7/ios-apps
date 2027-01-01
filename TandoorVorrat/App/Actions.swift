@@ -42,6 +42,12 @@ struct PackForm: View {
         } else {
             if pack.job?.booked == true {
                 Label(pack.title, systemImage: "checkmark.circle.fill").foregroundStyle(Color.pine)
+            } else if pack.job?.status == "failed", pack.barcode != nil, let name = pack.job?.name {
+                Label(name, systemImage: "barcode")
+                Button("Buchung erneut versuchen", systemImage: "arrow.clockwise") {
+                    store.command(Command(item: pack.id, kind: "retry"))
+                    dismiss()
+                }
             } else if pack.reviewing {
                 ProductForm(pack: pack, details: pack.draft ?? Details(name: pack.job?.name ?? "", brand: pack.job?.brand,
                             package_amount: pack.job?.package_amount, package_unit: pack.job?.package_unit))

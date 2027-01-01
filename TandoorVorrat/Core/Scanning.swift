@@ -4,11 +4,22 @@ struct ScanGate {
     enum Event: Equatable { case accepted(String), held, none }
     private var candidate: String?
     private var previous: String?
-    private var seen = 0
-    private var away = 0
-    private var lastTime: Double = 0
+    private var lastTime = 0.0
+    private var acceptedAt = 0.0
+    private var visibleAt = 0.0
     private var baseline = [Int]()
     private var sample = [Int]()
+    private var awaySince: Double?
+    private var lastClear = 0.0
+    private var awayFrames = 0
+
+    var locked: Bool { previous != nil }
+
+    mutating func interrupt() {
+        candidate = nil
+        awaySince = nil
+        awayFrames = 0
+    }
 
     static func valid(_ code: String) -> Bool {
         let bytes = Array(code.utf8)
@@ -20,32 +31,54 @@ struct ScanGate {
     }
 
     mutating func observe(_ code: String?, centered: Bool, time: Double) -> Event {
-        guard let code, Self.valid(code) else { candidate = nil; return .none }
-        if previous == code {
-            away = 0
+        // Seeing any barcode in the preview interrupts evidence of an empty view.
+        visibleAt = time
+        awaySince = nil
+        awayFrames = 0
+        guard let code, Self.valid(code), centered else {
             candidate = nil
-            if !centered { previous = nil; return .none }
-            return .held
+            return locked ? .held : .none
         }
-        guard centered else { candidate = nil; return .none }
-        seen = candidate == code && time - lastTime < 0.45 ? seen + 1 : 1
+        guard previous != code else { candidate = nil; return .held }
+        let stable = candidate == code && time > lastTime && time - lastTime < 0.45
         candidate = code
         lastTime = time
-        guard seen >= 2 else { return .none }
+        guard stable else { return .none }
         previous = code
+        acceptedAt = time
         baseline = sample
         candidate = nil
-        away = 0
         return .accepted(code)
     }
 
-    mutating func frame(_ pixels: [Int], clear: Bool, absent: Bool) {
+    mutating func frame(_ pixels: [Int], clear: Bool, time: Double) {
         sample = pixels
-        guard previous != nil, clear, absent, !pixels.isEmpty else { away = 0; return }
+        guard locked else { return }
+        guard clear, !pixels.isEmpty else { awaySince = nil; awayFrames = 0; return }
         guard baseline.count == pixels.count else { baseline = pixels; return }
-        let change = zip(baseline, pixels).reduce(0) { $0 + abs($1.0 - $1.1) }
-        away = change > 38 * pixels.count ? away + 1 : 0
-        if away >= 4 { previous = nil; candidate = nil; away = 0 }
+        guard time - visibleAt >= 0.35 else { return }
+
+        // Subtract a uniform shift in brightness so auto-exposure cannot unlock a scan.
+        let shift = (pixels.reduce(0, +) - baseline.reduce(0, +)) / pixels.count
+        let changed = zip(baseline, pixels).reduce(0) { count, pair in
+            count + (abs(pair.0 - pair.1 + shift) > 36 ? 1 : 0)
+        }
+        guard changed * 3 >= pixels.count else {
+            awaySince = nil
+            awayFrames = 0
+            return
+        }
+        if awaySince == nil || time - lastClear > 0.25 {
+            awaySince = time
+            awayFrames = 0
+        }
+        lastClear = time
+        awayFrames += 1
+        // Neither the clock alone nor a single out-of-frame detection rearms a pack.
+        guard time - acceptedAt >= 2, time - visibleAt >= 1.25,
+              time - (awaySince ?? time) >= 0.8, awayFrames >= 8 else { return }
+        previous = nil
+        interrupt()
     }
 }
 

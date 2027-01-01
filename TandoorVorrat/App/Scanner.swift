@@ -110,7 +110,7 @@ struct ScannerScreen: View {
                     Link(camera.warning, destination: URL(string: UIApplication.openSettingsURLString)!)
                         .foregroundStyle(.white).font(.caption)
                 } else {
-                    Label(store.flash.isEmpty ? (camera.held ? "Schon erfasst" : "EAN in den Rahmen") : store.flash,
+                    Label(store.flash.isEmpty ? (camera.held ? "Erfasst · Code aus dem Bild nehmen" : "EAN in den Rahmen") : store.flash,
                           systemImage: !store.flash.isEmpty ? "checkmark.circle.fill" : (camera.held ? "lock.fill" : "barcode"))
                         .font(.subheadline.bold()).foregroundStyle(.white).padding(8)
                         .background(store.flash.isEmpty ? Color.black.opacity(0.6) : Color.blue, in: Capsule())
@@ -158,7 +158,7 @@ struct QueueSummary: View {
     @EnvironmentObject var store: Store
     var body: some View {
         let all = store.journal.packs.filter(\.active)
-        let done = all.filter { $0.job?.booked == true }.count
+        let done = all.filter { $0.job?.booked == true && !$0.reviewing }.count
         let review = all.filter(\.reviewing).count
         HStack {
             Label("\(done)/\(all.count) gebucht", systemImage: "checkmark.circle.fill").foregroundStyle(Color.pine)
@@ -226,6 +226,7 @@ struct PackRow: View {
         if group.contains(where: { store.dateHint == $0.id }) { return "MHD unklar" }
         if group.contains(where: { store.queued($0.id) }) { return store.online ? "Wird gespeichert" : "Offline · gespeichert" }
         if row.lookup != nil { return !store.online ? "Offline · gespeichert" : row.photoMode == nil ? "KI-Websuche" : "Foto wird gelesen" }
+        if group.contains(where: { $0.job?.status == "failed" && $0.job?.booked == false }) { return "Nicht gebucht" }
         if group.contains(where: { $0.job?.status == "failed" }) { return "Änderung prüfen" }
         if review { return "Prüfen · bestätigen" }
         if done { return "\(count)× " + (row.incoming ? "eingelagert" : "entnommen") }

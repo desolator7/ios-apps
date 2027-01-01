@@ -8,15 +8,65 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(ScanGate.valid("12345670"))
         XCTAssertFalse(ScanGate.valid("12345671"))
         XCTAssertTrue(ScanGate.valid("0012345678905"))
-        gate.frame([55, 10], clear: true, absent: true)
+        gate.frame([55, 10], clear: true, time: 0)
         XCTAssertEqual(gate.observe(code, centered: true, time: 0), .none)
         XCTAssertEqual(gate.observe(code, centered: true, time: 0.1), .accepted(code))
-        for _ in 0..<12 { gate.frame([180, 90], clear: false, absent: true) }
+        for i in 1...60 {
+            gate.frame([10, 200], clear: false, time: 0.1 + Double(i) / 10)
+        }
         XCTAssertEqual(gate.observe(code, centered: true, time: 8), .held)
-        for _ in 0..<4 { gate.frame([180, 90], clear: true, absent: true) }
-        XCTAssertEqual(gate.observe(code, centered: true, time: 9), .none)
-        XCTAssertEqual(gate.observe(code, centered: true, time: 9.1), .accepted(code))
+        for i in 1...16 {
+            gate.frame([10, 200], clear: true, time: 8 + Double(i) / 10)
+        }
+        XCTAssertFalse(gate.locked)
+        XCTAssertEqual(gate.observe(code, centered: true, time: 10), .none)
+        XCTAssertEqual(gate.observe(code, centered: true, time: 10.1), .accepted(code))
     }
+
+    func testJitterAndExposureCannotCountSamePackAgain() {
+        var gate = ScanGate()
+        gate.frame([20, 130, 70], clear: true, time: 0)
+        _ = gate.observe(code, centered: true, time: 0.01)
+        XCTAssertEqual(gate.observe(code, centered: true, time: 0.05), .accepted(code))
+        for i in 1...40 {
+            let time = Double(i) * 0.2
+            _ = gate.observe(code, centered: false, time: time)
+            XCTAssertEqual(gate.observe(code, centered: true, time: time + 0.05), .held)
+            XCTAssertEqual(gate.observe(code, centered: true, time: time + 0.1), .held)
+        }
+        for i in 1...40 {
+            gate.frame([90, 200, 140], clear: true, time: 8.1 + Double(i) / 10)
+        }
+        XCTAssertEqual(gate.observe(code, centered: true, time: 12.2), .held)
+        for i in 1...10 {
+            gate.frame([160, 20, 70], clear: true, time: 12.2 + Double(i) / 10)
+        }
+        XCTAssertEqual(gate.observe(code, centered: true, time: 13.25), .held)
+        XCTAssertEqual(gate.observe("12345670", centered: true, time: 13.3), .none)
+        XCTAssertEqual(gate.observe("12345670", centered: true, time: 13.35), .accepted("12345670"))
+    }
+
+    func testDepartureMustBeContinuousAndHeldForTwoSeconds() {
+        var gate = ScanGate()
+        gate.frame([10, 210], clear: true, time: 0)
+        _ = gate.observe(code, centered: true, time: 0.01)
+        _ = gate.observe(code, centered: true, time: 0.05)
+        for i in 1...18 { gate.frame([210, 10], clear: true, time: Double(i) / 10) }
+        XCTAssertTrue(gate.locked)
+        gate.interrupt()
+        for i in 1...6 { gate.frame([210, 10], clear: true, time: 5 + Double(i) / 10) }
+        XCTAssertEqual(gate.observe(code, centered: true, time: 5.7), .held)
+    }
+
+    func testNewScanDoesNotIncreaseFailedRow() {
+        var log = Journal()
+        let id = UUID()
+        log.append(Command(item: id, kind: "scan", location: 1, direction: "add", barcode: code))
+        log.receive(Job(id: id, seq: 1, status: "failed", booked: false), stream: true)
+        log.append(Command(item: UUID(), kind: "scan", location: 1, direction: "add", barcode: code))
+        XCTAssertEqual(log.groups.map(\.count), [1, 1])
+    }
+
     func testDate() {
         XCTAssertEqual(ShelfDate.reliable("03.04.27", "03.04.2027", year: 2027), "2027-04-03")
         XCTAssertEqual(ShelfDate.candidates("27.04.2027 L208261220"), ["2027-04-27"])

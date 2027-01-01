@@ -10,7 +10,6 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
     private var device: AVCaptureDevice?
     private var gate = ScanGate()
     private var running = false
-    private var lastBarcode = 0.0
     private var lastFrame = 0.0
     private var lastRate = 0.0
     private var capture: ((Data?) -> Void)?
@@ -40,6 +39,7 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
             guard value else {
                 if self.session.isRunning { self.session.stopRunning() }
                 self.dateRequest = nil
+                self.gate.interrupt()
                 DispatchQueue.main.async { self.point = nil }
                 return
             }
@@ -105,30 +105,26 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
         let objects = metadataObjects.compactMap { $0 as? AVMetadataMachineReadableCodeObject }
         guard !objects.isEmpty else { return }
         let now = CACurrentMediaTime()
-        lastBarcode = now
         // Map real sensor coordinates into the aspect-fill view, including the cropped edges.
         DispatchQueue.main.async { [weak self] in
             guard let self, let layer = self.preview, layer.bounds.width > 0 else { return }
             let box = layer.bounds
             let candidates: [(String, CGPoint)] = objects.compactMap { item in
                 guard let value = item.stringValue, let bounds = layer.transformedMetadataObject(for: item)?.bounds else { return nil }
+                guard box.intersects(bounds) else { return nil }
                 return (value, CGPoint(x: bounds.midX / box.width, y: bounds.midY / box.height))
             }
             let targets = candidates.filter { abs($0.1.x - 0.5) <= 0.39 && abs($0.1.y - 0.5) <= 0.23 }
-            let outside = candidates.filter { abs($0.1.x - 0.5) > 0.53 || abs($0.1.y - 0.5) > 0.54 }
+            guard !candidates.isEmpty else { return }
             self.queue.async {
                 guard self.running else { return }
-                if targets.count == 1 {
-                    let event = self.gate.observe(targets[0].0, centered: true, time: now)
+                let code = targets.count == 1 ? targets[0].0 : nil
+                let event = self.gate.observe(code, centered: code != nil, time: now)
+                if case .accepted(let value) = event {
                     DispatchQueue.main.async {
-                        switch event {
-                        case .accepted(let code): self.held = false; self.onScan?(code)
-                        case .held: if !self.held { self.held = true }
-                        case .none: break
-                        }
+                        self.held = true
+                        self.onScan?(value)
                     }
-                } else if now > self.suppressUntil && self.dateRequest == nil {
-                    for entry in outside { _ = self.gate.observe(entry.0, centered: false, time: now) }
                 }
             }
         }
@@ -203,9 +199,10 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
             }
         }
         let clear = edges > 330 && !camera.isAdjustingFocus && !camera.isAdjustingExposure
-        gate.frame(pixels, clear: clear, absent: now - lastBarcode > 0.22 && dateRequest == nil && now > suppressUntil)
-        if now - lastBarcode > 0.35 {
-            DispatchQueue.main.async { if self.held { self.held = false } }
+        let wasLocked = gate.locked
+        gate.frame(pixels, clear: clear && dateRequest == nil && now > suppressUntil, time: now)
+        if wasLocked && !gate.locked {
+            DispatchQueue.main.async { self.held = false }
         }
     }
 
