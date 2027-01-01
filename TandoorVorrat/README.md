@@ -27,6 +27,16 @@ und Jahr. Ein Tipp auf die Zeile öffnet die einzelnen Packungen.
 **Vorräte** zeigt die Orte des Haushalts. Nach einem Produkt suchen oder einen
 Ort auswählen, dann die einzelne Packung zum Bearbeiten öffnen.
 
+In der Artikelliste nach links wischen und **Alle löschen** wählen, um nur
+die angezeigte Artikelzeile an diesem Ort zu entfernen. Das gilt auch bei
+Suchtreffern aus mehreren Orten. In der Packungsliste löscht ein Wisch nach
+links über **Löschen** nur den gewählten Eintrag mit seiner gesamten Menge.
+Beide Aktionen erfordern eine Bestätigung und setzen den jeweiligen Bestand
+auf null. Produkt und EAN-Zuordnung bleiben erhalten.
+
+Ein Wisch nach rechts auf einer Packung öffnet die Auswahl **MHD ändern**
+und **Umlagern**. Die Änderung wird erst beim Buchen gespeichert.
+
 Die App speichert die Queue und den letzten bestätigten Stand getrennt je
 Server und Konto. Die Übertragung setzt beim Öffnen mit derselben Kennung fort.
 Bei unbekannten EANs prüft der Dienst zuerst seine lokalen Zuordnungen und

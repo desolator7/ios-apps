@@ -5,7 +5,7 @@ struct Location: Codable, Identifiable, Hashable {
     let name: String
 }
 
-struct Lot: Codable, Identifiable {
+struct Lot: Codable, Identifiable, Hashable {
     let id, food, location: Int
     let name, amount, expected: String
     var unit, brand, barcode, expires, shelf: String?
@@ -28,6 +28,67 @@ struct Article: Identifiable {
     var quantity: String {
         let sum = lots.reduce(Decimal.zero) { $0 + $1.normalized.0 }
         return "\(sum.german) \(first.normalized.1)"
+    }
+}
+
+enum StockSelection {
+    case article(Article)
+    case lot(Lot)
+
+    var lots: [Lot] {
+        switch self {
+        case .article(let article): return article.lots
+        case .lot(let lot): return [lot]
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .article(let group): return group.lots.count == 1 ? "Artikel löschen?" : "Alle \(group.lots.count) Packungen löschen?"
+        case .lot: return "Eintrag löschen?"
+        }
+    }
+
+    func description(in stock: Stock) -> String {
+        switch self {
+        case .article(let group):
+            return "\(group.first.name) · \(group.quantity)\nNur in „\(stock.place(group.first.location))“."
+        case .lot(let lot):
+            return "\(lot.name) · \(lot.quantity) · \(ShelfDate.show(lot.expires))\n\(stock.place(lot.location)) · Nr. \(lot.id)"
+        }
+    }
+
+    // Validate the exact snapshot shown for confirmation, including the location and unit.
+    func matches(_ stock: Stock) -> Bool {
+        switch self {
+        case .article(let article):
+            return !article.lots.isEmpty && stock.articles.first { $0.id == article.id }?.lots == article.lots
+        case .lot(let lot):
+            return stock.entries.contains(lot)
+        }
+    }
+}
+
+struct StockRemoval: Codable {
+    let articleID: String
+    let name: String
+    let total: Int
+    // The last command is in flight. Its result releases the next command.
+    var pending: [Command]
+    var issue: String?
+    var completed: Int { total - pending.count }
+    var running: Bool { !pending.isEmpty && issue == nil }
+
+    init?(_ selection: StockSelection, in stock: Stock) {
+        let rows = selection.lots
+        guard let first = rows.first, selection.matches(stock) else { return nil }
+        articleID = first.key
+        name = first.name + " · " + stock.place(first.location)
+        total = rows.count
+        pending = rows.reversed().map { row in
+            Command(item: UUID(), kind: "manage", location: row.location,
+                    entry: row.id, expected: row.expected, action: "set", amount: "0")
+        }
     }
 }
 
@@ -129,6 +190,45 @@ struct Journal: Codable {
     var currentGroup: UUID?
     var adjustment: UUID?
     var result: Job?
+    var removal: StockRemoval?
+
+    var stockBusy: Bool {
+        if removal?.running == true { return true }
+        guard let adjustment else { return false }
+        guard let result, result.id == adjustment else { return true }
+        return !result.booked && !result.isOpen
+    }
+
+    mutating func beginRemoval(_ selection: StockSelection) -> Bool {
+        guard !stockBusy, let batch = StockRemoval(selection, in: stock),
+              let first = batch.pending.last else { return false }
+        adjustment = nil
+        result = nil
+        removal = batch
+        outgoing.append(first)
+        return true
+    }
+
+    mutating func beginEdit(_ command: Command) -> Bool {
+        guard !stockBusy, command.kind == "manage" else { return false }
+        removal = nil
+        adjustment = command.item
+        result = nil
+        outgoing.append(command)
+        return true
+    }
+
+    private mutating func advanceRemoval(_ state: Job) {
+        guard removal?.running == true, let command = removal?.pending.last, command.item == state.id else { return }
+        if state.status == "booked" && state.booked {
+            stock.entries.removeAll { $0.id == command.entry && $0.expected == command.expected }
+            removal?.pending.removeLast()
+            if let next = removal?.pending.last { outgoing.append(next) }
+        } else if state.isOpen || state.status == "cancelled" {
+            removal?.issue = state.message?.isEmpty == false ? state.message : "Bestand bitte prüfen."
+        }
+    }
+
     mutating func interruptLookups() -> [UUID] {
         var images = [UUID]()
         for i in packs.indices where ["running", "sharing"].contains(packs[i].lookup ?? "") {
@@ -219,11 +319,13 @@ struct Journal: Codable {
             }
         }
         if adjustment == cmd.item { adjustment = nil }
+        if removal?.running == true, removal?.pending.last?.id == cmd.id { removal?.issue = reason }
         outgoing.removeAll { $0.id == cmd.id }
     }
 
     mutating func receive(_ state: Job, stream: Bool) {
         if stream { cursor = max(cursor, state.seq) }
+        advanceRemoval(state)
         if state.id == adjustment && state.seq > (result?.seq ?? -1) { result = state }
         guard let i = packs.firstIndex(where: { $0.id == state.id }), state.seq > (packs[i].job?.seq ?? -1) else { return }
         if state.status == "failed" || state.status == "uncertain" { packs[i].cancelling = false }

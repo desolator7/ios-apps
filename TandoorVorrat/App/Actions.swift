@@ -120,104 +120,220 @@ struct StockScreen: View {
     @Binding var settings: Bool
     @State private var query = ""
     @State private var active: Article?
+    @State private var deletion: StockSelection?
     private var stock: Stock { store.journal.stock }
 
     var body: some View {
         let groups = stock.articles
         let rows = stock.filter(groups, location: store.location, query: query)
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 14) {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("Name, Marke oder EAN an allen Orten", text: $query).autocorrectionDisabled()
-                        if !query.isEmpty { Button("Löschen", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly) }
-                    }.padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(stock.locations) { place in
-                            let chosen = store.location == place.id && query.isEmpty
-                            Button { store.location = place.id; query = "" } label: {
-                                VStack(alignment: .leading, spacing: 9) {
-                                    HStack {
-                                        Image(systemName: place.name.localizedCaseInsensitiveContains("gefrier") ? "snowflake" : "cabinet.fill")
-                                        Spacer()
-                                        if chosen { Image(systemName: "checkmark.circle.fill") }
-                                    }
-                                    Text(place.name).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
-                                    Text("\(groups.filter { $0.first.location == place.id }.count) Artikel").font(.caption.bold()).opacity(0.82)
-                                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                                    .foregroundStyle(chosen ? Color.white : Color.primary)
-                                    .background(chosen ? Color.pine : Color.surface, in: RoundedRectangle(cornerRadius: 18))
-                            }
-                        }
-                    }
-                    if let date = store.journal.refreshed {
-                        HStack(spacing: 5) {
-                            Image(systemName: store.online ? "checkmark.circle" : "wifi.slash")
-                            Text(store.online ? "Stand" : "Offline · Stand")
-                            Text(date.formatted(date: .abbreviated, time: .shortened))
-                            Spacer()
-                        }.font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let result = store.journal.result, result.status != "queued" {
-                        Label(result.booked ? "Bestand aktualisiert" : (result.message ?? "Wird gespeichert"),
-                              systemImage: result.booked ? "checkmark.circle.fill" : "info.circle")
-                            .foregroundStyle(result.booked ? Color.pine : Color.orange).font(.subheadline)
-                    }
-                    HStack {
-                        Text(query.isEmpty ? stock.place(store.location) : "Alle Orte").font(.headline)
-                        Spacer()
-                        if query.isEmpty && store.location > 0 {
-                            Button("Hier scannen", systemImage: "barcode.viewfinder") { store.tab = 0 }.font(.footnote.bold())
-                        }
-                    }
-                    if rows.isEmpty {
-                        ContentUnavailableView(query.isEmpty ? "Keine Bestände" : "Keine Treffer", systemImage: "shippingbox")
-                    }
-                    LazyVStack(spacing: 8) {
-                        ForEach(rows) { group in
-                            Button { active = group } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(group.first.name).font(.headline)
-                                        if let brand = group.first.brand, !brand.isEmpty { Text(brand).font(.caption) }
-                                        if !query.isEmpty { Text(stock.place(group.first.location)).font(.caption.bold()).foregroundStyle(Color.pine) }
-                                        Text(group.first.expires.map { "MHD " + ShelfDate.show($0) } ?? "Kein MHD")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing) {
-                                        Text(group.quantity).font(.headline.monospacedDigit())
-                                        if group.lots.count > 1 { Text("\(group.lots.count) Packungen").font(.caption) }
-                                    }
-                                    Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                                }.padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                }.padding(.horizontal, 16)
-            }.background(Color.canvas)
-                .refreshable { store.refresh() }
-                .navigationTitle("Vorräte").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { Button("Aktualisieren", systemImage: "arrow.clockwise") { store.refresh() } }
-                    ToolbarItem(placement: .topBarTrailing) { Gear(settings: $settings) }
+            List {
+                header(groups)
+                    .buttonStyle(.borderless)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 10, trailing: 16))
+                    .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                if rows.isEmpty {
+                    ContentUnavailableView(query.isEmpty ? "Keine Bestände" : "Keine Treffer", systemImage: "shippingbox")
+                        .listRowSeparator(.hidden).listRowBackground(Color.clear)
                 }
+                ForEach(rows) { group in
+                    articleRow(group)
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button { deletion = .article(group) } label: {
+                                Label("Alle löschen", systemImage: "trash")
+                            }.tint(.red).disabled(!store.online || store.journal.stockBusy)
+                        }
+                }
+            }
+            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.canvas)
+            .scrollDismissesKeyboard(.immediately)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if store.journal.removal != nil { StockFeedback() }
+            }
+            .refreshable { store.refresh() }
+            .navigationTitle("Vorräte").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Aktualisieren", systemImage: "arrow.clockwise") { store.refresh() } }
+                ToolbarItem(placement: .topBarTrailing) { Gear(settings: $settings) }
+            }
+            .modifier(ConfirmStockRemoval(selection: $deletion))
         }
         .onAppear { store.refresh() }
-        .sheet(item: $active) { group in
-            NavigationStack {
-                let current = stock.articles.first(where: { $0.id == group.id })?.lots ?? []
-                List(current) { lot in
-                    NavigationLink { EditLot(lot: lot) } label: {
+        .sheet(item: $active) { group in StockLots(group: group) }
+    }
+
+    private func header(_ groups: [Article]) -> some View {
+        VStack(spacing: 14) {
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Name, Marke oder EAN an allen Orten", text: $query).autocorrectionDisabled()
+                if !query.isEmpty { Button("Löschen", systemImage: "xmark.circle.fill") { query = "" }.labelStyle(.iconOnly) }
+            }.padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(stock.locations) { place in
+                    let chosen = store.location == place.id && query.isEmpty
+                    Button { store.location = place.id; query = "" } label: {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack {
+                                Image(systemName: place.name.localizedCaseInsensitiveContains("gefrier") ? "snowflake" : "cabinet.fill")
+                                Spacer()
+                                if chosen { Image(systemName: "checkmark.circle.fill") }
+                            }
+                            Text(place.name).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
+                            Text("\(groups.filter { $0.first.location == place.id }.count) Artikel").font(.caption.bold()).opacity(0.82)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                            .foregroundStyle(chosen ? Color.white : Color.primary)
+                            .background(chosen ? Color.pine : Color.surface, in: RoundedRectangle(cornerRadius: 18))
+                    }
+                }
+            }
+            if let date = store.journal.refreshed {
+                HStack(spacing: 5) {
+                    Image(systemName: store.online ? "checkmark.circle" : "wifi.slash")
+                    Text(store.online ? "Stand" : "Offline · Stand")
+                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                    Spacer()
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+            if let result = store.journal.result, result.status != "queued" {
+                Label(result.booked ? "Bestand aktualisiert" : (result.message ?? "Wird gespeichert"),
+                      systemImage: result.booked ? "checkmark.circle.fill" : "info.circle")
+                    .foregroundStyle(result.booked ? Color.pine : Color.orange).font(.subheadline)
+            }
+            HStack {
+                Text(query.isEmpty ? stock.place(store.location) : "Alle Orte").font(.headline)
+                Spacer()
+                if query.isEmpty && store.location > 0 {
+                    Button("Hier scannen", systemImage: "barcode.viewfinder") { store.tab = 0 }.font(.footnote.bold())
+                }
+            }
+        }
+    }
+
+    private func articleRow(_ group: Article) -> some View {
+        Button { active = group } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(group.first.name).font(.headline)
+                    if let brand = group.first.brand, !brand.isEmpty { Text(brand).font(.caption) }
+                    if !query.isEmpty { Text(stock.place(group.first.location)).font(.caption.bold()).foregroundStyle(Color.pine) }
+                    Text(group.first.expires.map { "MHD " + ShelfDate.show($0) } ?? "Kein MHD")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                VStack(alignment: .trailing) {
+                    Text(group.quantity).font(.headline.monospacedDigit())
+                    if group.lots.count > 1 { Text("\(group.lots.count) Packungen").font(.caption) }
+                }
+                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+            }.padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
+        }.buttonStyle(.plain)
+    }
+}
+
+private struct ConfirmStockRemoval: ViewModifier {
+    @EnvironmentObject var store: Store
+    @Binding var selection: StockSelection?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(selection?.title ?? "Löschen?", isPresented: Binding(
+            get: { selection != nil }, set: { if !$0 { selection = nil } }),
+            titleVisibility: .visible, presenting: selection) { target in
+                Button(target.lots.count > 1 ? "Alle löschen" : "Löschen", role: .destructive) {
+                    store.removeStock(target)
+                }.disabled(!store.online || store.journal.stockBusy)
+                Button("Abbrechen", role: .cancel) {}
+            } message: { target in
+                Text(target.description(in: store.journal.stock))
+            }
+    }
+}
+
+private struct StockFeedback: View {
+    @EnvironmentObject var store: Store
+
+    var body: some View {
+        if let batch = store.journal.removal {
+            HStack(spacing: 10) {
+                if batch.running {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: batch.issue == nil ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(batch.issue == nil ? Color.pine : Color.orange)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(batch.name).font(.subheadline.bold())
+                    Text("\(batch.completed) von \(batch.total) gelöscht").font(.subheadline.monospacedDigit())
+                    if let issue = batch.issue { Text(issue).font(.footnote).foregroundStyle(.orange) }
+                    if batch.running && !store.online { Text("Wartet auf Verbindung").font(.footnote) }
+                }
+                Spacer()
+                if !batch.running {
+                    Button("Ausblenden", systemImage: "xmark.circle.fill") { store.clearRemoval() }
+                        .labelStyle(.iconOnly).foregroundStyle(.secondary).frame(width: 44, height: 44)
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 8)
+                .background(.regularMaterial).accessibilityElement(children: .contain)
+        }
+    }
+}
+
+private struct LotDestination: Hashable {
+    let lot: Lot
+    let action: String
+}
+
+private struct StockLots: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let group: Article
+    @State private var deletion: StockSelection?
+    @State private var path: [LotDestination] = []
+
+    var body: some View {
+        let stock = store.journal.stock
+        let current = stock.articles.first(where: { $0.id == group.id })?.lots ?? []
+        NavigationStack(path: $path) {
+            List {
+                if current.isEmpty {
+                    ContentUnavailableView("Keine Packungen mehr", systemImage: "shippingbox")
+                }
+                ForEach(current) { lot in
+                    NavigationLink(value: LotDestination(lot: lot, action: "remove")) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("\(lot.quantity) · \(ShelfDate.show(lot.expires))").font(.headline)
                             Text([stock.place(lot.location), lot.shelf, "Nr. \(lot.id)"].compactMap { $0 }.joined(separator: " · ")).font(.caption)
                         }
                     }
-                }.navigationTitle(group.first.name).navigationBarTitleDisplayMode(.inline)
-                    .toolbar { Button("Fertig") { active = nil } }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button { deletion = .lot(lot) } label: {
+                            Label("Löschen", systemImage: "trash")
+                        }.tint(.red).disabled(!store.online || store.journal.stockBusy)
+                    }
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        Button { path.append(LotDestination(lot: lot, action: "expires")) } label: {
+                            Label("MHD ändern", systemImage: "calendar")
+                        }.tint(Color.pine)
+                        if stock.locations.contains(where: { $0.id != lot.location }) {
+                            Button { path.append(LotDestination(lot: lot, action: "move")) } label: {
+                                Label("Umlagern", systemImage: "arrow.left.arrow.right")
+                            }.tint(.blue)
+                        }
+                    }
+                }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if store.journal.removal?.articleID == group.id { StockFeedback() }
+            }
+            .refreshable { store.refresh() }
+            .navigationTitle(group.first.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Fertig") { dismiss() } }
+            .navigationDestination(for: LotDestination.self) { target in
+                EditLot(lot: target.lot, initialAction: target.action)
+            }
+            .modifier(ConfirmStockRemoval(selection: $deletion))
         }
     }
 }
@@ -226,13 +342,24 @@ struct EditLot: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
     let lot: Lot
-    @State private var action = "remove"
-    @State private var quantity = ""
-    @State private var date = ""
+    @State private var action: String
+    @State private var quantity: String
+    @State private var date: String
     @State private var target = 0
     @State private var submitted: UUID?
+    init(lot: Lot, initialAction: String) {
+        self.lot = lot
+        _action = State(initialValue: initialAction)
+        _quantity = State(initialValue: lot.value.german)
+        _date = State(initialValue: lot.expires.map { ShelfDate.show($0) } ?? "")
+    }
+
     private var valid: Bool {
-        if action == "expires" { return date.isEmpty || ShelfDate.candidates(date).count == 1 }
+        if action == "expires" {
+            if date.isEmpty { return lot.expires != nil }
+            let candidates = ShelfDate.candidates(date)
+            return candidates.count == 1 && candidates.first != lot.expires
+        }
         guard let value = Decimal.input(quantity) else { return false }
         return action == "set" || (value > 0 && value <= lot.value && (action != "move" || target != 0))
     }
@@ -274,23 +401,16 @@ struct EditLot: View {
             } else {
                 Button(action == "expires" && date.isEmpty ? "MHD entfernen" : "Änderung buchen") {
                     let id = UUID()
-                    store.journal.adjustment = id
-                    store.journal.result = nil
                     let amount = Decimal.input(quantity).map { NSDecimalNumber(decimal: $0).stringValue }
                     let command = Command(item: id, kind: "manage", location: lot.location,
                         expires: action == "expires" ? ShelfDate.candidates(date).first : nil,
                         entry: lot.id, expected: lot.expected, action: action, target: action == "move" ? target : nil,
                         amount: action == "expires" ? nil : amount)
-                    store.command(command)
-                    submitted = id
-                }.disabled(!valid || !store.online)
+                    if store.editStock(command) { submitted = id }
+                }.disabled(!valid || !store.online || store.journal.stockBusy)
             }
             if !store.online { Text("Änderungen sind nach dem Wiederverbinden möglich.") }
         }.navigationTitle("Packung bearbeiten").navigationBarTitleDisplayMode(.inline)
-            .onAppear {
-                quantity = lot.value.german
-                if let value = lot.expires { date = ShelfDate.show(value) }
-            }
             .onChange(of: store.journal.adjustment) { _, value in
                 if value == nil { submitted = nil }
             }

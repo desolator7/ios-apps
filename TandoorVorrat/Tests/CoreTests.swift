@@ -188,6 +188,135 @@ final class CoreTests: XCTestCase {
     }
 }
 
+final class StockSwipeTests: XCTestCase {
+    private func lot(_ id: Int, place: Int = 1, unit: String = "Stück", code: String = "4006381333931") -> Lot {
+        Lot(id: id, food: 10, location: place, name: "Nudeln", amount: "1", expected: "revision-\(id)",
+            unit: unit, barcode: code, expires: "2027-04-27")
+    }
+
+    private func journal() -> Journal {
+        var log = Journal()
+        log.stock.locations = [Location(id: 1, name: "Schrank"), Location(id: 2, name: "Keller")]
+        log.stock.entries = [lot(1), lot(2), lot(3), lot(4), lot(5, place: 2), lot(6, unit: "Dose"), lot(7, code: "12345670")]
+        log.selected = 2
+        return log
+    }
+
+    func testSwipeArticleUsesExactSearchResultAcrossLocations() throws {
+        var log = journal()
+        let rows = log.stock.filter(log.stock.articles, location: log.selected, query: "Nudeln")
+        let row = try XCTUnwrap(rows.first { $0.id == lot(1).key })
+        let target = StockSelection.article(row)
+        XCTAssertTrue(target.description(in: log.stock).contains("Schrank"))
+        XCTAssertTrue(log.beginRemoval(target))
+        XCTAssertFalse(log.beginRemoval(target))
+        XCTAssertFalse(log.beginEdit(Command(item: UUID(), kind: "manage")))
+        var ids = Set<UUID>()
+        for n in 1...4 {
+            XCTAssertEqual(log.outgoing.count, 1)
+            let cmd = log.outgoing.removeFirst()
+            XCTAssertTrue(ids.insert(cmd.item).inserted)
+            XCTAssertEqual(cmd.kind, "manage")
+            XCTAssertEqual(cmd.location, 1)
+            XCTAssertEqual(cmd.entry, n)
+            XCTAssertEqual(cmd.expected, "revision-\(n)")
+            XCTAssertEqual(cmd.action, "set")
+            XCTAssertEqual(cmd.amount, "0")
+            log.receive(Job(id: cmd.item, seq: 2*n, status: "queued", booked: false), stream: false)
+            XCTAssertTrue(log.outgoing.isEmpty)
+            let done = Job(id: cmd.item, seq: 2*n+1, status: "booked", booked: true)
+            log.receive(done, stream: true)
+            log.receive(done, stream: false)
+            XCTAssertEqual(log.removal?.completed, n)
+        }
+        XCTAssertEqual(log.stock.entries.map(\.id), [5,6,7])
+        XCTAssertTrue(log.outgoing.isEmpty)
+        XCTAssertFalse(log.stockBusy)
+        XCTAssertFalse(log.beginRemoval(target))
+    }
+
+    func testSingleSwipeUsesOneEntireEntry() throws {
+        var log = journal()
+        let target = StockSelection.lot(lot(3))
+        XCTAssertTrue(log.beginRemoval(target))
+        let cmd = try XCTUnwrap(log.outgoing.first)
+        XCTAssertEqual(cmd.entry, 3)
+        XCTAssertEqual(log.removal?.total, 1)
+        log.receive(Job(id: cmd.item, seq: 1, status: "booked", booked: true), stream: true)
+        log.outgoing.removeAll { $0.id == cmd.id }
+        XCTAssertEqual(log.stock.entries.map(\.id), [1,2,4,5,6,7])
+        XCTAssertEqual(log.removal?.completed, 1)
+        XCTAssertFalse(log.stockBusy)
+        XCTAssertFalse(log.beginRemoval(target))
+    }
+
+    func testChangedSelectionIsNeverExpandedOrRetargeted() throws {
+        var log = journal()
+        let group = try XCTUnwrap(log.stock.articles.first { $0.id == lot(1).key })
+        log.stock.entries.append(lot(8))
+        XCTAssertFalse(log.beginRemoval(.article(group)))
+        log.stock.entries[0].expires = "2028-04-27"
+        XCTAssertFalse(log.beginRemoval(.lot(lot(1))))
+        XCTAssertTrue(log.outgoing.isEmpty)
+        XCTAssertNil(log.removal)
+    }
+
+    func testResumeAfterFirstSendStopsAtUncertainSecondEntry() throws {
+        var log = journal()
+        let group = try XCTUnwrap(log.stock.articles.first { $0.id == lot(1).key })
+        XCTAssertTrue(log.beginRemoval(.article(group)))
+        let first = try XCTUnwrap(log.outgoing.first)
+        log.outgoing.removeAll()
+        log = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(log))
+        XCTAssertTrue(log.stockBusy)
+        log.receive(Job(id: UUID(), seq: 8, status: "booked", booked: true), stream: true)
+        XCTAssertTrue(log.outgoing.isEmpty)
+        log.receive(Job(id: first.item, seq: 9, status: "booked", booked: true), stream: true)
+        let second = try XCTUnwrap(log.outgoing.first)
+        log = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(log))
+        XCTAssertEqual(log.outgoing.first?.id, second.id)
+        log.outgoing.removeAll()
+        log.receive(Job(id: second.item, seq: 10, status: "uncertain", booked: false, message: "Bitte prüfen"), stream: true)
+        XCTAssertEqual(log.removal?.issue, "Bitte prüfen")
+        XCTAssertEqual(log.removal?.completed, 1)
+        XCTAssertFalse(log.stockBusy)
+        XCTAssertTrue(log.outgoing.isEmpty)
+        XCTAssertEqual(log.stock.entries.map(\.id), [2,3,4,5,6,7])
+    }
+
+    func testRejectedAndFailedRemovalStopRemainingCommands() throws {
+        for rejected in [true, false] {
+            var log = journal()
+            let group = try XCTUnwrap(log.stock.articles.first { $0.id == lot(1).key })
+            XCTAssertTrue(log.beginRemoval(.article(group)))
+            let cmd = try XCTUnwrap(log.outgoing.first)
+            if rejected {
+                log.reject(cmd, reason: "Abgelehnt")
+            } else {
+                log.outgoing.removeAll()
+                log.receive(Job(id: cmd.item, seq: 1, status: "failed", booked: false), stream: true)
+            }
+            XCTAssertFalse(log.stockBusy)
+            XCTAssertNotNil(log.removal?.issue)
+            XCTAssertEqual(log.removal?.completed, 0)
+            XCTAssertTrue(log.outgoing.isEmpty)
+            XCTAssertEqual(log.stock.entries.count, 7)
+        }
+    }
+
+    func testEditingExpiryOrMovingBlocksDeletionUntilResult() {
+        for action in ["expires", "move"] {
+            var log = journal()
+            let command = Command(item: UUID(), kind: "manage", location: 1, entry: 1, expected: lot(1).expected,
+                                  action: action, target: action == "move" ? 2 : nil, amount: action == "move" ? "1" : nil)
+            XCTAssertTrue(log.beginEdit(command))
+            XCTAssertFalse(log.beginRemoval(.lot(lot(1))))
+            log.receive(Job(id: command.item, seq: 4, status: "booked", booked: true), stream: true)
+            XCTAssertFalse(log.stockBusy)
+        }
+    }
+}
+
 extension CoreTests {
     func testInterruptedRequestNeverBecomesANewScan() {
         var log = Journal()

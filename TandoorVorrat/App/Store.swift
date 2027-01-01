@@ -210,6 +210,7 @@ import Network
 
     private func receive(_ state: Job, stream: Bool) {
         let previous = pack(state.id)?.job?.seq ?? -1
+        let wasRemoving = journal.removal?.running == true
         journal.receive(state, stream: stream)
         if state.seq > previous, let i = index(state.id) {
             if state.status == "booked" || state.status == "cancelled" {
@@ -223,7 +224,9 @@ import Network
         }
         if state.status == "booked" || state.status == "cancelled" { journal.trim() }
         if state.id == journal.adjustment && ["booked", "failed", "uncertain"].contains(state.status) { refresh() }
-        persist()
+        if wasRemoving && journal.removal?.running != true { refresh() }
+        let saved = persist()
+        if saved && wasRemoving && journal.removal?.running == true { send() }
         recognize()
     }
 
@@ -253,6 +256,7 @@ import Network
                     journal.reject(next, reason: reason)
                     banner = reason
                     persist()
+                    if next.kind == "manage" { refresh() }
                 } catch {
                     guard generation == epoch else { return }
                     online = false
@@ -300,6 +304,33 @@ import Network
         notice("\(count)× · " + (detail ?? (copy.barcode == nil ? "Bitte bestätigen" : "Packung ergänzt")))
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         send()
+    }
+
+    func removeStock(_ selection: StockSelection) {
+        guard online, !journal.stockBusy else { return }
+        let old = journal
+        guard journal.beginRemoval(selection) else {
+            banner = "Bestand inzwischen geändert. Bitte neu auswählen."
+            refresh()
+            return
+        }
+        guard persist() else { journal = old; return }
+        send()
+    }
+
+    func editStock(_ cmd: Command) -> Bool {
+        guard online else { return false }
+        let old = journal
+        guard journal.beginEdit(cmd) else { return false }
+        guard persist() else { journal = old; return false }
+        send()
+        return true
+    }
+
+    func clearRemoval() {
+        guard journal.removal?.running == false else { return }
+        journal.removal = nil
+        persist()
     }
 
     func command(_ cmd: Command) {
