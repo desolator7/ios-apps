@@ -61,13 +61,14 @@ final class PhotoLibraryTests: XCTestCase {
         XCTAssertFalse(main.canEditPosition(direct))
         XCTAssertThrowsError(try main.positionBody(direct, point: RoutePoint(latitude: 50, longitude: 10)))
         try assertBody(main.coverBody(direct), ["action": "thumbnail", "photo": 9])
-        try assertBody(main.deletionBody(direct), ["action": "delete", "photo": 9])
+        try assertBody(main.deletionBody(direct, expectedLast: true), ["action": "delete", "photo": 9, "expected_last": true])
         try assertBody(visit.coverBody(inherited), ["action": "thumbnail", "photo": NSNull()])
         XCTAssertFalse(main.canRemove(inherited))
-        XCTAssertThrowsError(try main.deletionBody(inherited))
+        XCTAssertThrowsError(try main.deletionBody(inherited, expectedLast: false))
         XCTAssertTrue(visit.canRemove(inherited))
-        try assertBody(visit.deletionBody(inherited), ["action": "delete", "photo": 4, "visit_id": 5])
-        XCTAssertThrowsError(try visit.deletionBody(direct))
+        try assertBody(visit.deletionBody(inherited, expectedLast: false),
+                       ["action": "delete", "photo": 4, "visit_id": 5, "expected_last": false])
+        XCTAssertThrowsError(try visit.deletionBody(direct, expectedLast: true))
         let cleared = Data(#"{"id":7,"revision":3,"name":"Runde","thumbnail_photo":null}"#.utf8)
         let refreshed = try XCTUnwrap(main.updated(from: cleared).first)
         XCTAssertNil(refreshed.thumbnailPhoto)
@@ -87,7 +88,8 @@ final class PhotoLibraryTests: XCTestCase {
         XCTAssertTrue(visit.canEditPosition(photo))
         try assertBody(visit.positionBody(photo, point: nil),
                        ["action": "position", "photo": 4, "visit_id": 5, "position": NSNull()])
-        try assertBody(visit.deletionBody(photo), ["action": "delete", "photo": 4, "visit_id": 5])
+        try assertBody(visit.deletionBody(photo, expectedLast: true),
+                       ["action": "delete", "photo": 4, "visit_id": 5, "expected_last": true])
     }
 
     func testWaypointPositionUsesOnlyCoordinatesAndCannotClearAFallback() throws {
@@ -102,7 +104,8 @@ final class PhotoLibraryTests: XCTestCase {
         let position = RoutePoint(latitude: -15, longitude: 21, elevation: 19, elapsed: 40)
         try assertBody(point.positionBody(photo, point: position),
                        ["action": "position", "photo": 11, "waypoint_id": 2, "position": ["lat": -15, "lon": 21]])
-        try assertBody(point.deletionBody(photo), ["action": "delete", "photo": 11, "waypoint_id": 2])
+        try assertBody(point.deletionBody(photo, expectedLast: false),
+                       ["action": "delete", "photo": 11, "waypoint_id": 2, "expected_last": false])
         XCTAssertThrowsError(try point.coverBody(photo))
         let main = try XCTUnwrap(albums.first)
         XCTAssertThrowsError(try main.coverBody(photo))
@@ -119,16 +122,21 @@ final class PhotoLibraryTests: XCTestCase {
             "position":{"lat":51,"lon":11,"source":"manual"}}}}
         """
         let updated = try XCTUnwrap(place.updated(from: Data(json.utf8)).first)
+        XCTAssertNil(try place.editableSnapshot(from: Data(json.utf8)))
+        XCTAssertNotNil(try updated.editableSnapshot(from: Data(json.utf8)))
+        let changed = json.replacingOccurrences(of: "group", with: "public")
+        XCTAssertNil(try updated.editableSnapshot(from: Data(changed.utf8)))
         let photo = try XCTUnwrap(updated.photoInfo["/api/assets/42"])
         XCTAssertEqual(photo.assignmentsPath, "/api/assets/42/assignments")
         XCTAssertTrue(updated.parentEditable && updated.canAttach(photo))
         XCTAssertFalse(updated.canUseAsCover(photo))
         try assertBody(updated.positionBody(photo, point: nil), ["action": "position", "photo": 42, "position": NSNull()])
-        try assertBody(updated.deletionBody(photo), ["action": "delete", "photo": 42])
         let links = Data(#"{"items":[{"kind":"place","name":"See","visibility":"group"}],"last":false}"#.utf8)
         let result = try JSONDecoder().decode(PhotoAssignments.self, from: links)
         XCTAssertEqual(result.items, [.init(kind: "place", name: "See", visibility: "group")])
         XCTAssertFalse(result.last)
+        try assertBody(updated.deletionBody(photo, expectedLast: result.last),
+                       ["action": "delete", "photo": 42, "expected_last": false])
         let foreign = json.replacingOccurrences(of: #""id":8"#, with: #""id":9"#)
         XCTAssertThrowsError(try place.updated(from: Data(foreign.utf8)))
     }
@@ -146,7 +154,7 @@ final class PhotoLibraryTests: XCTestCase {
         XCTAssertTrue(album.photoInfo.isEmpty)
         for photo in tour.photoInfo.values {
             XCTAssertThrowsError(try album.coverBody(photo))
-            XCTAssertThrowsError(try album.deletionBody(photo))
+            XCTAssertThrowsError(try album.deletionBody(photo, expectedLast: true))
             XCTAssertFalse(album.canEditPosition(photo))
             XCTAssertFalse(album.canAttach(photo))
         }

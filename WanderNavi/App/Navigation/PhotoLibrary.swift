@@ -239,11 +239,12 @@ struct PhotoAlbum: Identifiable {
         return try JSONSerialization.data(withJSONObject: body)
     }
 
-    func deletionBody(_ photo: PhotoInfo) throws -> Data {
+    func deletionBody(_ photo: PhotoInfo, expectedLast: Bool) throws -> Data {
         guard canRemove(photo) else { throw WanderError.invalidResponse }
         var body: [String: Any] = id.fields
         body["action"] = "delete"
         body["photo"] = photo.id
+        body["expected_last"] = expectedLast
         return try JSONSerialization.data(withJSONObject: body)
     }
 
@@ -262,6 +263,14 @@ struct PhotoAlbum: Identifiable {
             body["position"] = NSNull()
         }
         return try JSONSerialization.data(withJSONObject: body)
+    }
+
+    // A cached album can predate a change of name, access or editing rights.
+    func editableSnapshot(from data: Data) throws -> PhotoAlbum? {
+        guard let latest = try updated(from: data).first(where: { $0.id == id }),
+              latest.name == name, latest.visibility == visibility, latest.editable,
+              ["private", "group", "public"].contains(visibility) else { return nil }
+        return latest
     }
 
     func updated(from data: Data) throws -> [PhotoAlbum] {

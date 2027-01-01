@@ -77,18 +77,20 @@ class Album(val parent: Item,val data: JSONObject,val name: String,val field: St
     fun cover(p: Photo)=parent.raw.optInt("thumbnail_photo")==p.id
     fun allowCover(p: Photo)=p in pictures && parent.tour && parent.editable && field!="waypoint_id"
     fun allowDelete(p: Photo)=editable && p in pictures && (field!="" || !parent.tour || p.data.optBoolean("removable",true))
-    fun change(action: String,p: Photo,point: Geo?=null): JSONObject {
+    fun change(action: String,p: Photo,point: Geo?=null,expectedLast: Boolean?=null): JSONObject {
         require(p in pictures && editable)
         when(action) {
             "thumbnail" -> {require(allowCover(p));return json("action" to action,"photo" to if(cover(p)) null else p.id)}
-            "delete" -> require(allowDelete(p))
+            "delete" -> {
+                require(allowDelete(p) && expectedLast!=null)
+                return payload(action).put("photo",p.id).put("expected_last",expectedLast)
+            }
             "position" -> {
                 require(p.own && (point!=null || p.exact))
                 return payload(action).put("photo",p.id).put("position",point?.asJson() ?: JSONObject.NULL)
             }
             else -> error("Unbekannte Fotoaktion.")
         }
-        return payload(action).put("photo",p.id)
     }
 }
 fun Item.summary(): Item {
@@ -99,7 +101,36 @@ fun Item.summary(): Item {
     return Item(data)
 }
 
-suspend fun WanderModel.changedAlbum(server: Api,album: Album,result: JSONObject) {
+fun Item.containsPhoto(original: Int): Boolean {
+    val info=raw.optJSONObject("photo_info") ?: return false
+    return info.keys().asSequence().any { info.optJSONObject(it)?.optInt("photo_id")==original }
+}
+
+private suspend fun WanderModel.refreshLocations(server: Api,changed: Item,original: Int) {
+    // When GPS is removed, each album has its own server-supplied fallback.
+    val affected=places.filter { it.path!=changed.path && it.containsPhoto(original) }.toSet()
+    if(affected.isNotEmpty()) {
+        val fresh=server.list("/api/pois").associateBy { it.getInt("id") }
+        if(api!==server) return
+        places=places.mapNotNull { old ->
+            if(old !in affected) old else fresh[old.id]?.let { Item(it,Kind.PLACE) }
+        }
+        if(selected in affected) selected=places.find { it.id==selected?.id }
+    }
+    val routes=(listOfNotNull(active,selected?.takeIf { it.tour })+offline.packs.map { it.tour })
+        .distinctBy { it.id to it.revision }.filter { it.path!=changed.path && it.containsPhoto(original) }
+    for(route in routes) {
+        if(api!==server) return
+        val fresh=Item(server.get(route.path))
+        if(api!==server) return
+        if(route.id!=fresh.id || route.revision!=fresh.revision) continue
+        if(active===route) active=fresh
+        if(selected===route) selected=fresh
+        offline.patch(fresh)
+    }
+}
+
+suspend fun WanderModel.changedAlbum(server: Api,album: Album,result: JSONObject,moved: Int?=null) {
     val item=Item(result,album.parent.kind)
     require(item.id==album.parent.id)
     if(api!==server) return
@@ -110,6 +141,14 @@ suspend fun WanderModel.changedAlbum(server: Api,album: Album,result: JSONObject
         offline.patch(item)
         if(api===server) tours=tours.map {if(matches(it)) item.summary() else it}
     } else places=places.map {if(matches(it)) item else it}
+    if(api===server && moved!=null) {
+        photos=JSONObject()
+        try {
+            refreshLocations(server,item,moved)
+        } catch(e: java.io.IOException) {
+            if(api===server) hint="Einige Aufnahmeorte konnten nicht aktualisiert werden."
+        }
+    }
     if(api===server && option.on("photos")) loadPhotos()
 }
 
@@ -124,10 +163,20 @@ private fun Context.coordinate(uri: Uri): Geo? {
         }
     }.getOrNull()
 }
+class PhotoSearch(album: Album,private val mode: String,private val radius: Int) {
+    private val course=if(mode=="route") Course(album.parent.lines) else null
+    private val center=if(mode=="route") album.parent.stops.firstOrNull()?.geo() else album.location
+    fun includes(point: Geo?): Boolean {
+        if(mode=="all") return true
+        point ?: return false
+        val delta=course?.project(point)?.offset ?: center?.distance(point) ?: return false
+        return delta<=radius
+    }
+}
 suspend fun Context.devicePhotos(album: Album,mode: String,radius: Int,offset: Int): Pair<List<DevicePhoto>,Int?> = withContext(Dispatchers.IO) {
     val result=mutableListOf<DevicePhoto>()
     if(!readAllowed()) return@withContext result to null
-    val course=if(mode=="route") Course(album.parent.lines) else null
+    val search=PhotoSearch(album,mode,radius)
     var next:Int?=null
     val columns=arrayOf(Media._ID,Media.DATE_TAKEN)
     contentResolver.query(Media.EXTERNAL_CONTENT_URI,columns,null,null,Media.DATE_TAKEN+" DESC, "+Media._ID+" DESC")?.use { rows->
@@ -136,13 +185,7 @@ suspend fun Context.devicePhotos(album: Album,mode: String,radius: Int,offset: I
             ensureActive()
             val uri=ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI,rows.getLong(0))
             val p=if(mode=="all") null else coordinate(uri)
-            val delta=when {
-                mode=="all" -> 0.0
-                p==null -> Double.POSITIVE_INFINITY
-                course!=null -> course.project(p)?.offset ?: album.parent.stops.firstOrNull()?.geo()?.distance(p)
-                else -> album.location?.distance(p)
-            }
-            if(delta!=null && delta<=radius) result.add(DevicePhoto(uri,rows.getLong(1).takeIf {it>0},p))
+            if(search.includes(p)) result.add(DevicePhoto(uri,rows.getLong(1).takeIf {it>0},p))
             if(result.size>=48 || rows.position>=offset+399) {
                 if(!rows.isLast) next=rows.position+1
                 break

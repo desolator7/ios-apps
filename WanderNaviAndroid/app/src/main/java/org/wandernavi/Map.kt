@@ -6,8 +6,6 @@ import android.os.Looper
 import kotlinx.coroutines.android.asCoroutineDispatcher
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -395,9 +393,9 @@ private val mapDispatcher by lazy { Handler(Looper.getMainLooper()).asCoroutineD
                     Icon(icon,title)
                 }
             }
-            tool(Icons.Default.Add,"Vergrößern") { m.center(m.camera.target,zoom+1) }
-            tool(Icons.Default.Remove,"Verkleinern") { m.center(m.camera.target,zoom-1) }
-            tool(Icons.Default.ZoomOutMap,"Übersicht",m::overview)
+            tool(vector(R.drawable.ic_add),"Vergrößern") { m.center(m.camera.target,zoom+1) }
+            tool(vector(R.drawable.ic_remove),"Verkleinern") { m.center(m.camera.target,zoom-1) }
+            tool(vector(R.drawable.ic_zoom_out_map),"Übersicht",m::overview)
             Locate(m)
         }
         Column(Modifier.align(Alignment.TopStart)) {

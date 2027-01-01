@@ -15,7 +15,7 @@ Unter **Menü → Hilfe** findest du die Bedienhinweise auch ohne Netz und ohne 
 Tippe auf der Karte oder in der Liste auf eine Tour oder einen Ort. Die Details öffnen sich am unteren Bildschirmrand. Ziehe die Leiste nach oben, um mehr zu sehen, oder nach unten, um Platz für die Karte zu schaffen.
 
 - Unter **Touren** findest du die Suche und die Auswahlfelder für Status, Sichtbarkeit, Sportart und Jahr. Für ältere Touren wähle **Alle Jahre**. Die Voreinstellung umfasst dieses und letztes Jahr. Du kannst mehrere Sortierkriterien kombinieren, etwa Region und dann Strecke. **Alle Filter zurücksetzen** behält die Sortierung bei.
-- Unter **Orte** kannst du nach Kategorie und Stempeln filtern. Bei Orten mit Stempelfeld kannst du deinen Stempel direkt in den Details sammeln oder entfernen. **Nur im Kartenausschnitt** begrenzt die jeweilige Liste auf den sichtbaren Bereich.
+- Unter **Orte** zeigt **Offene Ziele** nur Sammelziele, für die du noch an keinem Standort einen Stempel hast. **Offene Standorte** zeigt alle Orte mit ausstehendem Stempel, auch wenn du das Ziel schon anderswo erreicht hast. Du kannst einen Stempel in den Ortsdetails sammeln oder entfernen. **Nur im Kartenausschnitt** begrenzt die Liste auf den sichtbaren Bereich.
 - **Ort suchen** findet über den WanderNavi-Server Adressen und Ortsnamen ab drei Zeichen. Tippe auf einen Treffer, um ihn auf der Karte zu sehen, und wähle bei Bedarf **Im Planer öffnen**.
 - Unter **Karten und Ebenen** wählst du Apple Karten, Satellit, Hybrid, OpenFreeMap oder die Offline-Topokarte. Touren, Orte, Fotos, aktive Route, GPX-Spur und Live-Gruppe kannst du einzeln einblenden. Lege fest, ab welcher Zoomstufe Touren, Orte und Namen erscheinen. Die 28 OpenStreetMap-Kategorien umfassen unter anderem Trinkwasser, Hütten und Bahnhöfe.
 
@@ -38,7 +38,7 @@ Im Menü unter **Offline-Karten** findest du die gespeicherten Touren. Ohne Netz
 1. Öffne eine Tour mit Route und tippe auf **Live navigieren**. Erlaube den genauen Standort beim Verwenden der App. Die Karte folgt deinem Standort. Der Pfeil am Standort zeigt die Blickrichtung des iPhones. Fehlt ein Kompasswert, kann die App beim Gehen die Bewegungsrichtung anzeigen. Die Navigation zeichnet deine Spur als GPX auf. Ohne aktive Route startest du unten rechts eine freie Aufzeichnung.
 2. Die Route ist goldgelb, die aufgezeichnete Spur pink gestrichelt. Bei einer Abweichung verbindet eine dunkelrote gestrichelte Linie deinen Standort mit dem nächsten Punkt der Route. Tippe auf die Entfernung, um beide Punkte zu sehen. Die Linie zeigt die Luftlinie und sagt nichts über die Begehbarkeit des Geländes aus. Im Hochformat siehst du die verbleibende Strecke, das nächste benannte Zwischenziel und bei vorhandenen Zeitangaben die geschätzte Ankunft. Über **Live-Route bearbeiten** kannst du unterwegs umplanen. Deine bisherige Spur bleibt erhalten.
 3. Beim Beenden schlägt die App die Tour vom Start der Aufzeichnung vor. Du kannst eine andere Tour wählen, eine Begehung ohne Track ergänzen oder eine neue Begehung anlegen. Eine neue Begehung entfernt die Tour aus **Geplant**. Prüfe Tour und Konto und bestätige die Zuordnung.
-4. Ohne Verbindung merkt die App die Übertragung für dasselbe Konto vor. Im Menü unter **GPX-Aufzeichnungen** kannst du den Status prüfen, die Übertragung erneut versuchen oder abbrechen. Bei geänderter Route oder bereits belegter Begehung wähle **Zuordnung prüfen**.
+4. Bei einem Verbindungs- oder vorübergehenden Serverfehler bleibt die Übertragung für dasselbe Konto vorgemerkt. Die laufende App versucht es nach 90 Sekunden erneut oder sobald wieder Netz da ist. Ist die Sitzung abgelaufen, melde dich erneut an. Unter **GPX-Aufzeichnungen** kannst du den Status prüfen, die Übertragung erneut versuchen oder abbrechen. Bei geänderter Route oder bereits belegter Begehung wähle **Zuordnung prüfen**.
 
 **Nach einem App-Abbruch** öffnest du WanderNavi und tippst auf **Weiter**. Sobald die App den ersten neuen GPS-Punkt hat, sendet sie die beiden Endpunkte der Lücke über das ursprüngliche Konto an den WanderNavi-Server. Valhalla schätzt den Weg. Ohne passende Anmeldung, ohne Netz oder bei einem Routingfehler verbindet die App die Punkte per Luftlinie. Die Karte kennzeichnet die Schätzung orange. Die GPX-Datei enthält dafür einen eigenen Abschnitt mit Quellenangabe und ohne nachträglich erzeugte Messzeiten. Bewusste Pausen bleiben getrennt.
 
@@ -57,7 +57,7 @@ Suche im Umkreis eines Orts oder Wegpunkts oder entlang der Tour. Du kannst 50 m
 
 Für die Tourvorschau öffne ein Bild der Tour oder einer Begehung und wähle **Als Vorschaubild verwenden**. Dafür brauchst du Bearbeitungsrechte an der Tour. Der Stern in der Galerie markiert das Bild. Mit **Nur Karte verwenden** setzt du die Vorschau zurück. Die App aktualisiert auch die Vorschau einer offline gesicherten Tour mit demselben Routenstand.
 
-Über die drei Punkte am Foto kannst du Zuordnungen ansehen und das Bild einer weiteren Tour, einem Wegpunkt, einer eigenen Begehung oder einem Ort zuordnen. Den Aufnahmeort eigener Fotos kannst du auf der Karte ändern oder entfernen. Die Änderung gilt für alle Galerien. Fotos aus Begehungen entfernst du in der jeweiligen Begehung. Beim Entfernen der letzten Zuordnung löscht WanderNavi das Foto nach deiner Bestätigung.
+Über die drei Punkte am Foto kannst du Zuordnungen ansehen und das Bild einer weiteren Tour, einem Wegpunkt, einer eigenen Begehung oder einem Ort zuordnen. Den Aufnahmeort eigener Fotos kannst du auf der Karte ändern oder entfernen. Die Änderung gilt für alle Galerien. Fotos aus Begehungen entfernst du in der jeweiligen Begehung. Beim Entfernen der letzten Zuordnung löscht WanderNavi das Foto nach deiner Bestätigung. Ändert sich zwischenzeitlich, ob es die letzte Zuordnung ist, bittet die App erneut um Bestätigung.
 
 Prüfe vor der Bestätigung die angezeigte Sichtbarkeit. Wer das Album sehen kann, sieht auch die enthaltenen Fotos und ihre Aufnahmeorte. Fotos einer Begehung erscheinen ebenfalls in der Tourgalerie. Datum, Notizen und GPX der Begehung bleiben persönlich.
 
@@ -65,7 +65,9 @@ Prüfe vor der Bestätigung die angezeigte Sichtbarkeit. Wer das Album sehen kan
 
 Für einen eigenen Build mit Xcode 16 oder neuer `WanderNavi.xcodeproj` öffnen, unter „Signing & Capabilities“ das eigene Team wählen und ein iPhone als Ziel verwenden. Für die Ortung im Hintergrund muss der Modus „Location updates“ aktiv bleiben.
 
-Die GitHub-Action **WanderNavi für iPhone** baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases und in der gemeinsamen SideStore-Quelle.
+Für lokale Builds ist die App-Kennung `org.wandernavi.ios` voreingestellt. Für ein Update einer vorhandenen Installation trägst du die bisherige Kennung als `PRODUCT_BUNDLE_IDENTIFIER` in die ignorierte Datei `Bundle.xcconfig` neben `Server.xcconfig` ein.
+
+Die GitHub-Action **WanderNavi für iPhone** verwendet die zum Repository-Inhaber gehörende App-Kennung und baut die unsignierte IPA und stellt sie als ZIP-Artefakt bereit. Ausgewählte Builds erscheinen als eigene WanderNavi-Releases und in der gemeinsamen SideStore-Quelle.
 
 Wer beide Projekte lokal hat, kann die Hauptadresse vor dem Xcode-Build aus der Web-Konfiguration übernehmen. Im Ordner `mobile-apps/WanderNavi` ausführen.
 

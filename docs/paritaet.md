@@ -20,7 +20,7 @@ iOS verwendet Apple Karten und OpenFreeMap. Android verwendet MapLibre mit OpenF
 
 ## Automatische Prüfungen
 
-Beide Testsuiten lesen `shared/route.json` und `shared/recovery.json`. Die erste Datei enthält voneinander getrennte Streckenstücke. Die zweite beschreibt eine geroutete Verbindung zwischen zwei Messpunkten. In `tests/parity.tsv` steht zu jedem Swift-Test ein Android-Test für den zugehörigen Anwendungsfall. `python3 tests/check_parity.py` erkennt fehlende oder umbenannte Tests. Die Zuordnung prüft die Namen. Die Assertions laufen in den plattformspezifischen Workflows. Für Änderungen an den Testdaten starten beide Builds.
+Beide Testsuiten lesen getrennte Streckenstücke aus `shared/route.json` und eine geroutete Verbindung zwischen zwei Messpunkten aus `shared/recovery.json`. Die Datei `shared/maintenance.json` enthält dieselben Eingaben und Sollwerte für Höhenlücken, GPX-Übertragungen, Fotomarker und offene Sammelziele. In `tests/parity.tsv` steht zu jedem Swift-Test ein Android-Test für den zugehörigen Anwendungsfall. `python3 tests/check_parity.py` erkennt fehlende oder umbenannte Tests. Die Zuordnung prüft die Namen. Die Assertions laufen in den plattformspezifischen Workflows. Für Änderungen an den Testdaten starten beide Builds.
 
 ## Abnahme auf Geräten
 

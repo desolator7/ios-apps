@@ -9,8 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -39,7 +37,7 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
         val image=bitmap
         if(image!=null) Image(image.asImageBitmap(),"Foto",Modifier.fillMaxSize(),contentScale=if(large) ContentScale.Fit else ContentScale.Crop)
-        else Icon(Icons.Default.Image,"Bild nicht verfügbar")
+        else Icon(vector(R.drawable.ic_image),"Bild nicht verfügbar")
     }
 }
 @Composable fun Preview(m: WanderModel) {
@@ -47,10 +45,10 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
     BackHandler {m.preview=emptyList()}
     Column {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            IconButton({m.preview=emptyList()}) {Icon(Icons.Default.Close,"Schließen")}
+            IconButton({m.preview=emptyList()}) {Icon(vector(R.drawable.ic_close),"Schließen")}
             Text("${index+1} von ${m.preview.size}",Modifier.weight(1f))
-            IconButton({index--},enabled=index>0) {Icon(Icons.Default.ChevronLeft,"Vorheriges Bild")}
-            IconButton({index++},enabled=index<m.preview.lastIndex) {Icon(Icons.Default.ChevronRight,"Nächstes Bild")}
+            IconButton({index--},enabled=index>0) {Icon(vector(R.drawable.ic_chevron_left),"Vorheriges Bild")}
+            IconButton({index++},enabled=index<m.preview.lastIndex) {Icon(vector(R.drawable.ic_chevron_right),"Nächstes Bild")}
         }
         m.preview.getOrNull(index)?.let { Picture(m,it,Modifier.fillMaxSize(),large=true) }
     }
@@ -70,7 +68,7 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
         else -> Column(Modifier.padding(12.dp)) {
             Text("Fotos",style=MaterialTheme.typography.titleLarge)
             Choice("Album",albums.associate {it.key to it.name},album.key){key=it}
-            if(album.editable && server.uid!=null) Action("Fotos hinzufügen",Icons.Default.AddPhotoAlternate){add=true}
+            if(album.editable && server.uid!=null) Action("Fotos hinzufügen",vector(R.drawable.ic_add_photo_alternate)){add=true}
             if(album.paths.isEmpty()) Text("In diesem Album sind keine Fotos.")
             LazyVerticalGrid(GridCells.Adaptive(105.dp),contentPadding=PaddingValues(vertical=10.dp)) {
                 items(album.paths) {path->
@@ -78,9 +76,9 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
                     Box(Modifier.padding(3.dp)) {
                         Picture(m,path,Modifier.fillMaxWidth().aspectRatio(1f).clickable {m.preview=listOf(path)+(album.paths-path)})
                         if(p!=null) {
-                            if(album.cover(p)) Icon(Icons.Default.Star,"Vorschaubild",Modifier.align(Alignment.TopStart).background(navy),tint=gold)
+                            if(album.cover(p)) Icon(vector(R.drawable.ic_star),"Vorschaubild",Modifier.align(Alignment.TopStart).background(navy),tint=gold)
                             if(server.uid!=null) FilledIconButton({selected=p},Modifier.align(Alignment.BottomEnd)) {
-                                Icon(Icons.Default.MoreHoriz,"Fotoaktionen")
+                                Icon(vector(R.drawable.ic_more_horiz),"Fotoaktionen")
                             }
                         }
                     }
@@ -91,7 +89,8 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
 }
 @Composable private fun PhotoActions(m: WanderModel,server: Api,album: Album,p: Photo,close: ()->Unit) {
     var action by remember { mutableStateOf("") }
-    var assignments by remember { mutableStateOf<JSONObject?>(null) }
+    var assignments by remember(p) { mutableStateOf<JSONObject?>(null) }
+    var expectedLast by remember(p) { mutableStateOf<Boolean?>(null) }
     var target by remember {mutableStateOf<Album?>(null)}
     var root by remember {mutableStateOf<Item?>(null)}
     var position by remember { mutableStateOf(p.point) }
@@ -106,9 +105,21 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
         m.launchTask {
             try {
                 require(server===m.api)
-                val data=if(action=="attach") dest.attach(listOf(p)) else album.change(action,p,position)
-                val result=server.post(dest.endpoint,data)
-                m.changedAlbum(server,dest,result)
+                val data=if(action=="attach") dest.attach(listOf(p)) else album.change(action,p,position,expectedLast)
+                val result=try {
+                    server.post(dest.endpoint,data)
+                } catch(e: ApiError) {
+                    if(e.status!=409 || action!="delete") throw e
+                    assignments=null
+                    expectedLast=null
+                    action=""
+                    if(server===m.api) {
+                        m.problem="Die Zuordnungen haben sich geändert. Prüfe sie und bestätige das Entfernen erneut."
+                        assignments=server.get(p.path+"/assignments")
+                    }
+                    return@launchTask
+                }
+                m.changedAlbum(server,dest,result,p.original.takeIf { action=="position" })
                 if (server===m.api && dest.parent.path!=album.parent.path)
                     m.changedAlbum(server,album,server.get(album.parent.path))
                 close()
@@ -159,11 +170,15 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
                 }
             }
         }
-        if(album.allowDelete(p)) TextButton({choose("delete")},enabled=links!=null && !busy){Text("Aus Album entfernen")}
+        val last=links?.opt("last") as? Boolean
+        if(album.allowDelete(p)) TextButton({
+            expectedLast=last
+            choose("delete")
+        },enabled=last!=null && !busy){Text("Aus Album entfernen")}
     }
     if(confirm) {
         val title=when(action) {
-            "delete" -> if(assignments?.optBoolean("last")==true) "Letzte Zuordnung entfernen und Foto endgültig löschen?" else "Foto aus diesem Album entfernen?"
+            "delete" -> if(expectedLast==true) "Letzte Zuordnung entfernen und Foto endgültig löschen?" else "Foto aus diesem Album entfernen?"
             "position" -> "Aufnahmeort in allen Galerien ändern?"
             "attach" -> "Foto auch „${dest.name}“ zuordnen?"
             else -> "Tourvorschau ändern?"
@@ -249,7 +264,7 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
                         if(isSelected) {files.remove(file);chosen.removeAll {it.original==photo?.original}}
                         else if(count<100) {if(device && file!=null) files.add(file) else if(photo!=null) chosen.add(photo)}
                     },file)
-                    if(exists || isSelected) Icon(Icons.Default.CheckCircle,if(exists)"Bereits zugeordnet" else "Ausgewählt",
+                    if(exists || isSelected) Icon(vector(R.drawable.ic_check_circle),if(exists)"Bereits zugeordnet" else "Ausgewählt",
                         Modifier.background(navy),tint=if(exists) androidx.compose.ui.graphics.Color.LightGray else gold)
                 }
             }
@@ -259,7 +274,7 @@ private suspend fun Api.image(path: String,size: Int) = withContext(Dispatchers.
             next?.let { n->TextButton({offset=n}) {Text("Weitere Fotos")} }
         }
         if(device) Toggle("Aufnahmeort mitsenden",gps){gps=!gps}
-        if(count>0 && !busy) Action("$count Fotos hinzufügen",Icons.Default.AddPhotoAlternate){confirm=true}
+        if(count>0 && !busy) Action("$count Fotos hinzufügen",vector(R.drawable.ic_add_photo_alternate)){confirm=true}
     }
     if(confirm) AlertDialog(onDismissRequest={confirm=false},title={Text("$count Fotos zu „${album.name}“ hinzufügen?")},
         text={Text("Sichtbarkeit · ${album.audience}. "+if(device && !gps) "Die JPEG-Kopien enthalten keine GPS-Daten."

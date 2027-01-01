@@ -83,7 +83,7 @@ class ExplorerTest {
     @Test fun stampUsesPrimaryField() {
         val p=Item(json("primary" to "stamp","values" to json("other" to true),"lat" to 2,"lon" to 1),Kind.PLACE)
         assertEquals(false,p.collected)
-        assertFalse(Options().change("stamps","Gesammelt").matches(p))
+        assertTrue(Options().change("stamps","Gesammelt").filterPlaces(listOf(p)).isEmpty())
         assertEquals(28,osm.size)
     }
     @Test fun detailsPreferSegments() {

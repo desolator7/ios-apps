@@ -59,8 +59,29 @@ class AlbumTest {
     }
     @Test fun deleteChecksRemovalPermission() {
         val (tour,_,visit)=fixture()
-        invalid {tour.change("delete",tour.pictures.single())}
-        assertEquals(10,visit.change("delete",visit.pictures.single()).getInt("photo"))
+        invalid {tour.change("delete",tour.pictures.single(),expectedLast=true)}
+        invalid {visit.change("delete",visit.pictures.single())}
+        for(last in listOf(false,true)) {
+            val payload=visit.change("delete",visit.pictures.single(),expectedLast=last)
+            assertEquals(10,payload.getInt("photo"))
+            assertEquals(last,payload.get("expected_last"))
+        }
+    }
+    @Test fun affectedAlbumsUsePhotoIdentity() {
+        val place=fixture(kind=Kind.PLACE).single().parent
+        assertTrue(place.containsPhoto(5))
+        assertTrue(fixture().first().parent.containsPhoto(5))
+        assertFalse(place.containsPhoto(10))
+    }
+    @Test fun spatialSearchIncludesPointAndRouteButDoesNotBridgeGaps() {
+        val near=PhotoSearch(fixture(kind=Kind.PLACE).single(),"nearby",50)
+        assertTrue(near.includes(Geo(51.0,11.0001)))
+        assertFalse(near.includes(Geo(51.0,11.01)))
+        assertFalse(near.includes(null))
+        val along=PhotoSearch(org.wandernavi.fixture().albums().first(),"route",50)
+        assertTrue(along.includes(Geo(0.0,0.015)))
+        assertTrue(along.includes(Geo(0.0,0.045)))
+        assertFalse(along.includes(Geo(0.0,0.03)))
     }
     @Test fun attachmentUsesAuthorizedAsset() {
         val body=fixture().first().attach(listOf(Photo(source)))

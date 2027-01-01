@@ -1,0 +1,19 @@
+{
+  "heights": [100, null, 120],
+  "ascent": 0,
+  "statuses": [503, 409, 401, 200],
+  "results": ["retry", "review", "auth", "uploaded"],
+  "photos": [
+    {"id": 1, "photo_id": 5, "lon": 10.0, "lat": 51.0},
+    {"id": 2, "photo_id": 5, "lon": 11.0, "lat": 51.0},
+    {"id": 3, "photo_id": 5, "lon": 10.0, "lat": 51.0}
+  ],
+  "markerIDs": [1, 2],
+  "goals": [
+    {"id": 1, "category_id": 5, "goal": "A", "done": true},
+    {"id": 2, "category_id": 5, "goal": "A", "done": false},
+    {"id": 7, "category_id": 5, "goal": "", "done": false},
+    {"id": 8, "category_id": 5, "goal": "7", "done": true}
+  ],
+  "openIDs": [7]
+}

@@ -3,8 +3,6 @@ package org.wandernavi
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -271,7 +269,7 @@ class Offline(private val model: WanderModel) {
     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         if(store.downloading==t.id) OutlinedButton(store::pause) { Text("Pausieren") }
         else if(pack?.ready!=true) OutlinedButton({confirm="download"},enabled=store.downloading==null && m.online) {
-            Icon(Icons.Default.Download,null); Text(if(pack==null) "Offline sichern" else "Fortsetzen")
+            Icon(vector(R.drawable.ic_download),null); Text(if(pack==null) "Offline sichern" else "Fortsetzen")
         }
         if(pack!=null) TextButton({confirm="delete"},enabled=store.downloading==null) { Text("Entfernen") }
     }

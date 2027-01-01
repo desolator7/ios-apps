@@ -110,6 +110,9 @@ class Item(val raw: JSONObject,val kind: Kind=Kind.TOUR) {
     val navigable = lines.any { it.size>1 }
     val primary = raw.str("primary")
     val collected = if (primary.isEmpty()) null else raw.optJSONObject("values")?.optBoolean(primary) ?: false
+    val goalKey = raw.optInt("category_id") to raw.str("goal").let {
+        if(it.isEmpty()) "place:$id" else "goal:$it"
+    }
     val cover = raw.str("cover").takeIf { id>0 && revision>0 &&
         Regex("/api/tours/$id/thumbnail[?]v=$revision-(0|[1-9][0-9]*)").matches(it) }
     val path = if (tour) "/api/tours/$id" else "/api/pois/$id"
@@ -238,10 +241,25 @@ class Options(private val state: JSONObject = JSONObject()) {
     fun reset() = Options(JSONObject(toString()).apply {
         listOf("tq","tourArea","year","status","activity","visibility").forEach { remove(it) }
     })
+    fun filterPlaces(places: List<Item>): List<Item> {
+        // A collected alternative can be outside the search or the viewport.
+        val stamps=text("stamps")
+        val completed=if(stamps=="Offen") places.asSequence().filter { it.collected==true }.map { it.goalKey }.toSet()
+            else emptySet()
+        val category=number("category")
+        val query=text("pq").trim()
+        return places.filter { place ->
+            (category==0 || place.raw.optInt("category_id")==category) &&
+                place.search.any { it.contains(query,true) } && when(stamps) {
+                    "Offen" -> place.collected==false && place.goalKey !in completed
+                    "Standort" -> place.collected==false
+                    "Gesammelt" -> place.collected==true
+                    else -> true
+                }
+        }
+    }
     fun matches(item: Item,year: Int=Year.now().value): Boolean {
-        if (item.search.none { it.contains(text(if (item.tour) "tq" else "pq").trim(),true) }) return false
-        if (!item.tour) return (number("category")==0 || item.raw.optInt("category_id")==number("category")) &&
-            (text("stamps").isEmpty() || item.collected==(text("stamps")=="Gesammelt"))
+        if (item.search.none { it.contains(text("tq").trim(),true) }) return false
         for (k in listOf("activity","visibility")) if (text(k).isNotEmpty() && text(k)!=item.raw.str(k)) return false
         val status = text("status")
         if (when(status) {

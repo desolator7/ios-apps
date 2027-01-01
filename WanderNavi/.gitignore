@@ -7,6 +7,7 @@ __pycache__/
 *.ipa
 *.xcarchive
 Private.xcconfig
+Bundle.xcconfig
 
 # Local-only web integration and deployment files
 /Server/*

@@ -216,6 +216,7 @@ struct WanderSession: Decodable {
 
 enum WanderError: LocalizedError {
     case origin, invalidResponse, authentication, keychain, redirect, invalidCallback, message(String)
+    case http(Int, String)
     case inactiveShare
 
     var errorDescription: String? {
@@ -227,7 +228,7 @@ enum WanderError: LocalizedError {
         case .keychain: return "Der Schlüsselbund für die Anmeldung ist nicht verfügbar."
         case .redirect: return "Weiterleitung blockiert. Prüfe die Hauptadresse von WanderNavi."
         case .invalidCallback: return "Die Antwort passt nicht zu deiner Anmeldung. Bitte starte die Anmeldung erneut."
-        case .message(let text): return text
+        case .message(let text), .http(_, let text): return text
         }
     }
 }

@@ -5,9 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,13 +84,13 @@ private data class Decision(val title: String,val action: String,val user: Int?=
     LaunchedEffect(Unit) { request(null) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-            IconButton(::back,enabled=!busy) { Icon(Icons.AutoMirrored.Filled.ArrowBack,"Zurück") }
+            IconButton(::back,enabled=!busy) { Icon(vector(R.drawable.ic_arrow_back),"Zurück") }
             Text(when {
                 editing && current==null -> "Gruppe erstellen"
                 editing -> "Gruppe bearbeiten"
                 else -> current?.str("name") ?: "Gruppen"
             },Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
-            if(!editing) IconButton({request(current)},enabled=!busy) {Icon(Icons.Default.Refresh,"Aktualisieren")}
+            if(!editing) IconButton({request(current)},enabled=!busy) {Icon(vector(R.drawable.ic_refresh),"Aktualisieren")}
         }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         key(current?.getInt("id"),editing) {
@@ -115,7 +112,7 @@ private data class Decision(val title: String,val action: String,val user: Int?=
                                         val pending=group.optInt("pending")
                                         if(pending>0) Text(if(pending==1) "1 Anfrage" else "$pending Anfragen",color=MaterialTheme.colorScheme.primary)
                                     }
-                                },trailingContent={Icon(Icons.Default.ChevronRight,null)},
+                                },trailingContent={Icon(vector(R.drawable.ic_chevron_right),null)},
                                 modifier=Modifier.clickable(enabled=!busy) {request(group)})
                         }
                     }
@@ -201,7 +198,7 @@ private data class Decision(val title: String,val action: String,val user: Int?=
                     Text(other+if(manager) " · Admin" else "",Modifier.weight(1f))
                     if(admin && id!=account) Box {
                         var menu by remember {mutableStateOf(false)}
-                        IconButton({menu=true},enabled=!busy) {Icon(Icons.Default.MoreVert,"Mitglied verwalten")}
+                        IconButton({menu=true},enabled=!busy) {Icon(vector(R.drawable.ic_more_vert),"Mitglied verwalten")}
                         DropdownMenu(menu,{menu=false}) {
                             if(manager) DropdownMenuItem({Text("Adminrechte entziehen")},{
                                 menu=false;confirm(Decision("$other die Adminrechte entziehen?","demote",id))

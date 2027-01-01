@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.*
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import org.json.*
 import java.io.File
 
@@ -39,14 +40,18 @@ class WanderModel(val app: Application): AccountModel(app) {
     var groupIssue by mutableStateOf("")
     var direction by mutableStateOf<Double?>(null)
     var hit by mutableStateOf<Course.Hit?>(null)
-    var along by mutableDoubleStateOf(0.0)
+    val navigation get()=tracker.navigation?.takeIf { it.scope==scope }
+    val along get()=navigation?.along ?: 0.0
+    val course get()=navigation?.course
     val offline=Offline(this)
     var page by mutableStateOf(Page.EXPLORE)
     var request=JSONObject()
     var selected by mutableStateOf<Item?>(null)
     var waypoint by mutableStateOf<WaypointMarker?>(null)
         private set
-    var active by mutableStateOf<Item?>(null)
+    var active: Item?
+        get()=navigation?.item
+        set(value) {tracker.activate(scope,value)}
     var changing by mutableStateOf<Item?>(null)
     var placesTab by mutableStateOf(false)
     var panel by mutableFloatStateOf(0f)
@@ -74,8 +79,18 @@ class WanderModel(val app: Application): AccountModel(app) {
     }
     private val pref get()=stringPreferencesKey("map-"+scope.digest())
     val shownTours get()=(if(!online) offline.packs.map { it.tour } else tours).filter { option.matches(it) }
-    val shownPlaces get()=places.filter { option.matches(it) }
-    init { network.registerDefaultNetworkCallback(callback); restore() }
+    val shownPlaces get()=option.filterPlaces(places)
+    init {
+        network.registerDefaultNetworkCallback(callback)
+        launchTask {
+            snapshotFlow { if(online) api else null }.collectLatest { server ->
+                if(server!=null) tracker.uploads.watch(server,{ api===server && online }) {
+                    launchTask { if(api===server && online) reload() }
+                }
+            }
+        }
+        restore()
+    }
     override fun onCleared() { network.unregisterNetworkCallback(callback); super.onCleared() }
     fun options(new: Options) {
         option=new
@@ -93,7 +108,8 @@ class WanderModel(val app: Application): AccountModel(app) {
         groupIssue=""
         detailJob?.cancel()
         waypoint=null
-        tours=emptyList(); places=emptyList(); selected=null; active=null; changing=null; preview=emptyList()
+        tours=emptyList(); places=emptyList(); selected=null; changing=null; preview=emptyList()
+        if(tracker.current==null) active=null
         photos=JSONObject(); positions=emptyList(); panel=0f; page=Page.EXPLORE; hint=""
         option=Options(JSONObject(app.preferences.data.first()[pref] ?: "{}"))
         offline.restore()

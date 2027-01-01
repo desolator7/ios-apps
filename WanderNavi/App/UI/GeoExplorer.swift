@@ -183,31 +183,13 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
     }
 
     var matchingPlaces: [MapPlace] {
-        let q = settings.placeQuery
-        return places.filter { p in
-            (settings.category == 0 || p.categoryID == settings.category)
-                && (settings.stamps == "Alle" || p.collected == (settings.stamps == "Gesammelt"))
-                && (q.isEmpty || [p.name,p.category,p.description,p.location].contains { $0.localizedStandardContains(q) })
-        }
+        settings.matchingPlaces(places)
     }
 
     func showPhotos(_ paths: [String], at index: Int = 0) {
         guard paths.indices.contains(index) else { return }
         preview = (paths, index)
         sheet = .photos
-    }
-
-    func photos(_ tours: [Tour], _ places: [MapPlace]) -> [PhotoInfo] {
-        guard settings.photos else { return [] }
-        var result = [Int: PhotoInfo]()
-        func add(_ info: [String: PhotoInfo]) {
-            for p in info.values where p.position != nil { result[p.photoID] = p }
-        }
-        for tour in tours { if let info = images[String(tour.id)] { add(info) } }
-        for p in places { add(p.photoInfo) }
-        if let active { add(active.photoInfo) }
-        if let selected { add(selected.photoInfo) }
-        return result.values.sorted { $0.id < $1.id }
     }
 
     func refresh(_ server: WanderServer) async {
@@ -223,45 +205,6 @@ final class Explorer: NSObject, ObservableObject, @preconcurrency CLLocationMana
             if let place { self.place = items.first { $0.id == place.id } }
             refreshID += 1
         } catch { if !Task.isCancelled { hint = error.localizedDescription } }
-    }
-
-    // A changed capture location also affects this photo in other galleries.
-    // Ask the server for each context's fallback marker after removing a GPS point.
-    func reloadPhotoLocations(_ photoID: Int, server: WanderServer) async {
-        let version = refreshID
-        let scope = server.scope
-        func contains(_ info: [String: PhotoInfo]) -> Bool {
-            info.values.contains { $0.photoID == photoID }
-        }
-        do {
-            if places.contains(where: { contains($0.photoInfo) }) {
-                let fresh: [MapPlace] = try await server.query("/api/pois")
-                guard server.scope == scope, refreshID == version else { return }
-                places = fresh
-                if let place { self.place = fresh.first { $0.id == place.id } }
-            }
-            if let active, active.id != selected?.id, contains(active.photoInfo) {
-                let tour = try await server.detail(active.id)
-                guard server.scope == scope, refreshID == version,
-                      self.active?.id == tour.id, self.active?.revision == tour.revision else { return }
-                self.active = tour
-            }
-        } catch {
-            if server.scope == scope && refreshID == version {
-                hint = "Einige Aufnahmeorte konnten nicht aktualisiert werden."
-            }
-        }
-    }
-
-    func loadPhotos(_ server: WanderServer) async {
-        guard settings.photos, online, server.signedIn || server.session?.publicRead == true else {
-            images = [:]
-            return
-        }
-        do {
-            let result: [String: [String: PhotoInfo]] = try await server.query("/api/tours/photos")
-            if !Task.isCancelled { images = result }
-        } catch { if !Task.isCancelled { hint = "Kartenfotos konnten nicht geladen werden." } }
     }
 
     var osmQuery: String {

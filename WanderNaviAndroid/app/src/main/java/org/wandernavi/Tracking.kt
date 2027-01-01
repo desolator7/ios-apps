@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.*
 import org.json.JSONObject
+import java.io.File
 
 class WanderApp: Application() {
     val tracker by lazy { Tracker(this) }
@@ -21,7 +22,11 @@ class Tracker(private val app: Application) {
     val dao=Room.databaseBuilder(app,WanderDatabase::class.java,"tracks.db").build().tracks()
     private val worker=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private val serialize=Mutex()
-    private val transfers=Mutex()
+    val uploads=RecordingUploads(dao)
+    private val navigationDisk=NavigationDisk(File(app.noBackupFilesDir,"navigation"))
+    var navigation by mutableStateOf<LiveRoute?>(null)
+        private set
+    private var checkpointFailed=false
     var current by mutableStateOf<Track?>(null)
         private set
     var ready by mutableStateOf(false)
@@ -29,7 +34,6 @@ class Tracker(private val app: Application) {
     var fix by mutableStateOf<Location?>(null)
     val points=mutableStateListOf<Fix>()
     var warning by mutableStateOf("")
-    var uploading by mutableStateOf<String?>(null)
     private var routingApi: Api?=null
     private var routingJob: Job?=null
     var routing by mutableStateOf(false)
@@ -58,8 +62,11 @@ class Tracker(private val app: Application) {
                 points.addAll(list)
                 val restored=t.recover(list.lastOrNull())
                 dao.update(restored)
+                navigation=withContext(Dispatchers.IO) {
+                    restored.originScope?.let { navigationDisk.restore(restored,it) }
+                }
                 current=restored
-            }
+            } else withContext(Dispatchers.IO) { navigationDisk.clear() }
             ready=true
         }
     }
@@ -71,6 +78,33 @@ class Tracker(private val app: Application) {
             current=current?.pause(System.currentTimeMillis())
         }
     }
+    fun activate(scope: String,item: Item?) {
+        val track=current
+        if(track!=null && scope!=track.originScope) return
+        val old=navigation?.takeIf { it.scope==scope }
+        val next=item?.let { old?.withDetails(it) ?: LiveRoute(scope,it) }
+        navigation=next
+        if(track!=null) run {
+            if(track.id==current?.id && next===navigation) checkpoint(track)
+        }
+    }
+
+    private suspend fun checkpoint(track: Track?) {
+        val nav=navigation?.takeIf { it.scope==track?.originScope && it.item.detail && it.item.navigable }
+        val distance=nav?.along
+        try {
+            withContext(Dispatchers.IO) {
+                if(track==null || nav==null || distance==null) navigationDisk.clear()
+                else navigationDisk.save(track,nav,distance)
+            }
+            checkpointFailed=false
+        } catch(e: java.io.IOException) {
+            // A navigation cache failure must not stop Room recording measured points.
+            if(!checkpointFailed) warning="Die aktive Route konnte nicht gespeichert werden. Die GPX wird weiter aufgezeichnet."
+            checkpointFailed=true
+        }
+    }
+
     fun begin(item: Item?,scope: String,server: Api?) {
         if(!ready || closing || current?.running!=null) return
         val initial=item?.takeIf { !scope.endsWith("#guest") }
@@ -84,6 +118,7 @@ class Tracker(private val app: Application) {
             current=track
             routingApi=server?.takeIf {it.uid!=null && it.scope==track.originScope}
             app.startForegroundService(Intent(app,TrackingService::class.java))
+            if(old==null) checkpoint(track)
         }
     }
     fun connected(s: TrackingService) {service=s}
@@ -120,7 +155,10 @@ class Tracker(private val app: Application) {
                 }
                 current=if(stop) null else next
             }
-            if(stop) routingApi=null
+            if(stop) {
+                routingApi=null
+                checkpoint(null)
+            }
             service?.stopSelf()
         }
     }
@@ -139,6 +177,9 @@ class Tracker(private val app: Application) {
                 }
                 if(next.gaps.size>track.gaps.size) route(next,next.gaps.last())
             }
+            val nav=navigation
+            if(nav!=null && nav.scope==track.originScope && nav.advance(sample.point(),location.accuracy.toDouble()))
+                checkpoint(track)
             fix=location
             send(location)
         }
@@ -248,33 +289,6 @@ class Tracker(private val app: Application) {
                 if((e as? ApiError)?.status!=404 && audience==null && warning.isEmpty())
                     warning="Senden gestoppt. Die letzte Position kann noch bis zu zwei Minuten sichtbar sein."
             } finally {stoppedAt=SystemClock.elapsedRealtime()}
-        }
-    }
-    suspend fun edit(track: Track,delete: Boolean=false) {
-        transfers.withLock { if(delete) dao.remove(track) else dao.update(track) }
-    }
-    suspend fun sync(m: WanderModel) {
-        if(!m.online) return
-        val server=m.api?.takeIf { it.uid!=null && it.session.optBoolean("recordingUpload") } ?: return
-        transfers.withLock {
-            var changed=false
-            for(track in dao.pending(server.scope)) {
-                if(server!==m.api || !track.pending(server.scope)) break
-                uploading=track.id
-                try {
-                    val (path,body)=withContext(Dispatchers.IO) { track.payload(dao.points(track.id)) }
-                    if(server!==m.api) break
-                    val result=Item(JSONObject(String(server.bytes(path,body))))
-                    require(result.id==track.target && result.detail)
-                    dao.update(track.copy(state="uploaded"))
-                    changed=true
-                } catch(e: CancellationException) {throw e}
-                catch(e: Exception) {
-                    if(e is java.io.IOException && (e !is ApiError || e.status==401 || e.status>=500)) break
-                    dao.update(track.copy(state="review",issue=(e as? ApiError)?.message ?: "Prüfe Tour und Begehung."))
-                } finally {uploading=null}
-            }
-            if(changed && server===m.api) m.reload()
         }
     }
 }

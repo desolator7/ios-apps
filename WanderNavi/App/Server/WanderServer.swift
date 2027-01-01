@@ -127,7 +127,7 @@ private final class Connection {
         }
         guard (200...299).contains(http.statusCode) else {
             let text = try? JSONDecoder().decode(Failure.self, from: data).error
-            throw WanderError.message(text ?? "Serverfehler (\(http.statusCode)).")
+            throw WanderError.http(http.statusCode, text ?? "Serverfehler (\(http.statusCode)).")
         }
         return data
     }
@@ -140,7 +140,7 @@ private final class Connection {
 }
 
 @MainActor
-final class WanderServer: ObservableObject {
+final class WanderServer: ObservableObject, RecordingUploadService {
     @Published private(set) var config: ServerConfiguration?
     @Published private(set) var userID: Int?
     @Published private(set) var session: WanderSession?

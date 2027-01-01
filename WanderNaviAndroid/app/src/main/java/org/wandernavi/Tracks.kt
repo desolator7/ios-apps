@@ -42,7 +42,7 @@ data class Track(
         if(!gap && delta<5) return null
         val marker=if(gap) null else anchor
         val shift=if(marker!=null && fix.alt!=null) fix.alt-marker else 0.0
-        val update=marker==null || abs(shift)>=5
+        val update=fix.alt==null || marker==null || abs(shift)>=5
         val part=if(last?.part==segment && gap) segment+1 else segment
         val bridge=if(interrupted && last!=null && last.point().distance(fix.point())>0) {
             Gap(count,listOf(Geo(last.lat,last.lon),Geo(fix.lat,fix.lon)))

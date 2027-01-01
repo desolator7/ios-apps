@@ -13,9 +13,9 @@ WanderNavi läuft ab Android 14. Es nutzt die Touren, Orte und Begehungen deiner
 
 Eine freie Aufzeichnung kannst du ohne Konto starten. Zum Navigieren öffnest du eine Tour und tippst auf **Live navigieren**. Erlaube den genauen Standort und Benachrichtigungen. Bei gesperrtem Bildschirm zeichnet der Standortdienst weiter auf. Die Benachrichtigung enthält eine Pausentaste.
 
-Beendet Android den Prozess während der Aufnahme, öffne WanderNavi und tippe auf **Weiter**. Die App verbindet den letzten gesicherten Punkt mit der ersten neuen GPS-Position. Über dein angemeldetes Konto berechnet Valhalla die Verbindung. Bei fehlender Verbindung, fehlender Anmeldung oder einem Routingfehler verwendet WanderNavi die Luftlinie. Die Schätzung steht in einem eigenen GPX-Abschnitt ohne erfundene Messzeiten. Eine manuelle Pause erzeugt keine Verbindung.
+Beendet Android den Prozess während der Aufnahme, öffne WanderNavi und tippe auf **Weiter**. Für dasselbe Konto stellt die App die gesicherte Navigation mit dem letzten Fortschritt wieder her. Auch wenn du unterwegs die Route wechselst, bleibt die GPX-Aufzeichnung der ursprünglich gewählten Tour zugeordnet. Die App verbindet den letzten gesicherten Punkt mit der ersten neuen GPS-Position. Über dein angemeldetes Konto berechnet Valhalla die Verbindung. Bei fehlender Verbindung, fehlender Anmeldung oder einem Routingfehler verwendet WanderNavi die Luftlinie. Die Schätzung steht in einem eigenen GPX-Abschnitt ohne erfundene Messzeiten. Eine manuelle Pause erzeugt keine Verbindung.
 
-Sichere wichtige GPX-Dateien vor der Deinstallation über **Menü → GPX-Aufzeichnungen**. Das Archiv ist lokal für alle Nutzer der App sichtbar. Die Übertragung an den Server erfordert deine Bestätigung.
+Sichere wichtige GPX-Dateien vor der Deinstallation über **Menü → GPX-Aufzeichnungen**. Das Archiv ist lokal für alle Nutzer der App sichtbar. Die Übertragung an den Server erfordert deine Bestätigung. Bei vorübergehenden Verbindungs- und Serverfehlern versucht die aktive App die Übertragung nach 90 Sekunden erneut. Bei einem Konflikt prüfst du die Zuordnung im Archiv.
 
 ## Entwicklung
 

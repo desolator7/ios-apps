@@ -63,12 +63,12 @@ import java.io.File
         }
     },confirmButton={
         Column {
-            if(discard) TextButton({m.launchTask {tracker.edit(t,true); close()}}){Text("Endgültig löschen")}
+            if(discard) TextButton({m.launchTask {tracker.uploads.edit(t,true); close()}}){Text("Endgültig löschen")}
             else if(chosen!=null && t.usable && api?.uid!=null && !selecting) Button({
                 if(!confirm) confirm=true else m.launchTask {
                     require(m.scope==current)
-                    tracker.edit(t.assign(current,chosen,visit))
-                    close(); tracker.sync(m)
+                    tracker.uploads.edit(t.assign(current,chosen,visit))
+                    close()
                 }
             }) {Text(if(confirm) "Zuordnen" else "Tour zuordnen")}
             if(!discard && !confirm) {
@@ -97,7 +97,7 @@ import java.io.File
         if(records.isEmpty()) item {Text("Keine gespeicherten Aufzeichnungen")}
         items(records,key={it.id}) { t->
             val same=m.scope==t.owner
-            val unlocked=t.id!=tracker.uploading
+            val unlocked=t.id!=tracker.uploads.uploading
             TextButton({opened=if(opened==t.id) null else t.id}) {Text(if(opened==t.id) "Karte schließen" else "Spur auf Karte anzeigen")}
             if(opened==t.id) TrackMap(m,t)
             Text("${t.day} · ${distance(t.totalDistance())} · ${duration(t.elapsed/1000.0)}",style=MaterialTheme.typography.titleMedium)
@@ -114,7 +114,7 @@ import java.io.File
                 TextButton({m.launchTask {m.refresh()}}) {Text("Erneut versuchen")}
             }
             if(unlocked && same && t.state in listOf("pending","review")) TextButton({
-                m.launchTask {tracker.edit(t.copy(owner=null,target=null,visit=null,title=null,revision=null,state="",issue=""))}
+                m.launchTask {tracker.uploads.edit(t.copy(owner=null,target=null,visit=null,title=null,revision=null,state="",issue=""))}
             }) {Text("Übertragung abbrechen")}
             if(unlocked && (t.state=="" || same && t.state=="review"))
                 TextButton({tracker.finished=t}) { Text(if(t.state=="review") "Zuordnung prüfen" else "Tour zuordnen") }
@@ -140,7 +140,7 @@ import java.io.File
     delete?.let { item->
         AlertDialog(onDismissRequest={delete=null},title={Text("Lokale Aufnahme löschen?")},
             text={Text("Die Datei und vorgemerkte Übertragungen werden entfernt. Bereits gespeicherte Begehungen bleiben erhalten.")},
-            confirmButton={TextButton({m.launchTask {tracker.edit(item,true)};delete=null}){Text("Löschen")}},
+            confirmButton={TextButton({m.launchTask {tracker.uploads.edit(item,true)};delete=null}){Text("Löschen")}},
             dismissButton={TextButton({delete=null}){Text("Abbrechen")}})
     }
 }

@@ -11,7 +11,7 @@ private enum PhotoChange {
     case cover
     case attach(PhotoAlbum)
     case location(RoutePoint?)
-    case remove(last: Bool)
+    case remove(link: Int, last: Bool, changed: Bool)
 }
 
 struct PhotoViewer: View {
@@ -161,9 +161,11 @@ struct PhotoViewer: View {
             return text
         case .location:
             return "Die Änderung gilt für alle Galerien mit diesem Foto. Ohne genauen Aufnahmeort kann ein verknüpfter Ort oder Wegpunkt als Markierung sichtbar bleiben."
-        case .remove(let last):
-            var text = "Foto aus „\(album?.title ?? "")“ entfernen?"
+        case .remove(_, let last, let changed):
+            var text = changed ? "Die Zuordnungen haben sich geändert.\n" : ""
+            text += "Foto aus „\(album?.title ?? "")“ entfernen?"
             if last { text += "\nDas ist die letzte Zuordnung. WanderNavi löscht das Foto endgültig." }
+            else if changed { text += "\nDas Foto bleibt in einer anderen Galerie erhalten." }
             if let photo, album?.thumbnailPhoto == photo.id { text += "\nDie Tourvorschau zeigt danach nur noch die Karte." }
             return text
         case .cover: return ""
@@ -180,14 +182,17 @@ struct PhotoViewer: View {
         busy = true
         Task {
             defer { busy = false }
-            do {
-                try checkAccount()
-                let links: PhotoAssignments = try await server.query(photo.assignmentsPath)
-                try checkAccount()
-                guard self.photo?.id == photo.id else { return }
-                change = .remove(last: links.last)
-            } catch { self.error = error.localizedDescription }
+            do { try await confirmRemoval(photo, changed: false) }
+            catch { self.error = error.localizedDescription }
         }
+    }
+
+    private func confirmRemoval(_ photo: PhotoInfo, changed: Bool) async throws {
+        try checkAccount()
+        let links: PhotoAssignments = try await server.query(photo.assignmentsPath)
+        try checkAccount()
+        guard self.photo?.id == photo.id else { return }
+        change = .remove(link: photo.id, last: links.last, changed: changed)
     }
 
     private func save(_ action: PhotoChange) {
@@ -203,9 +208,7 @@ struct PhotoViewer: View {
                 // A saved album may predate a change to its audience, permissions or cover.
                 let current = try await server.photoRequest(target.id.resource)
                 try checkAccount()
-                guard let latest = try target.updated(from: current).first(where: { $0.id == target.id }),
-                      latest.name == target.name, latest.visibility == target.visibility,
-                      latest.editable, ["private", "group", "public"].contains(latest.visibility) else {
+                guard let latest = try target.editableSnapshot(from: current) else {
                     throw WanderError.message("Das Album oder seine Freigabe hat sich geändert. Öffne es erneut.")
                 }
                 let body: Data
@@ -222,16 +225,21 @@ struct PhotoViewer: View {
                     body = try latest.coverBody(photo)
                 case .location(let point):
                     body = try latest.positionBody(photo, point: point)
-                case .remove(let last):
-                    let links: PhotoAssignments = try await server.query(photo.assignmentsPath)
-                    try checkAccount()
-                    guard links.last == last, latest.thumbnailPhoto == album.thumbnailPhoto else {
-                        throw WanderError.message("Die Zuordnungen haben sich geändert. Aktualisiere die Galerie und prüfe sie erneut.")
+                case .remove(let link, let last, _):
+                    guard photo.id == link, latest.thumbnailPhoto == album.thumbnailPhoto else {
+                        throw WanderError.message("Die Galerie hat sich geändert. Aktualisiere sie und prüfe sie erneut.")
                     }
-                    body = try latest.deletionBody(photo)
+                    body = try latest.deletionBody(photo, expectedLast: last)
                 }
                 try checkAccount()
-                let response = try await server.photoRequest(latest.id.endpoint, body: body)
+                let response: Data
+                do {
+                    response = try await server.photoRequest(latest.id.endpoint, body: body)
+                } catch WanderError.http(409, let message) {
+                    guard case .remove = action else { throw WanderError.message(message) }
+                    try await confirmRemoval(photo, changed: true)
+                    return
+                }
                 try checkAccount()
                 let moved: Int?
                 if case .location = action { moved = photo.photoID } else { moved = nil }

@@ -11,8 +11,6 @@ import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -32,7 +30,7 @@ import java.time.format.DateTimeFormatter
         if(context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED) {
             m.problem="Zum Aufzeichnen brauchst du den genauen Standort."
         } else {
-            if(tracker.current==null) { m.active=tour?.takeIf { it.navigable };m.along=0.0 }
+            if(tracker.current==null) m.active=tour?.takeIf { it.navigable }
             tracker.begin(tour,m.scope,m.api?.takeIf { m.online })
             m.following=true;m.panel=0f
         }
@@ -45,8 +43,8 @@ import java.time.format.DateTimeFormatter
         else -> "GPX-Aufzeichnung starten"
     }
     if(compact) IconButton({begin()},enabled=tracker.ready && !tracker.closing) {
-        Icon(if(tracker.current==null) Icons.Default.RadioButtonChecked else Icons.Default.PlayArrow,label,tint=pink)
-    } else Action(label,Icons.Default.Navigation) {begin()}
+        Icon(if(tracker.current==null) vector(R.drawable.ic_radio_button_checked) else vector(R.drawable.ic_play_arrow),label,tint=pink)
+    } else Action(label,vector(R.drawable.ic_navigation)) {begin()}
 }
 
 // A stalled request must not keep the previous markers visible past their lifetime.
@@ -96,13 +94,11 @@ private suspend fun WanderModel.watchPositions(server: Api)=coroutineScope {
     val service=context.getSystemService(SensorManager::class.java)
     val fix=tracker.fix
     val route=m.active
-    val course=remember(route) {route?.let(::Course)}
     val server=m.api
     val show=m.page==Page.PEOPLE || (m.page==Page.EXPLORE && m.option.on("group") && m.preview.isEmpty())
     LaunchedEffect(server,m.online) {
         tracker.verifyAudience(server)
-        if(m.online) m.launchTask {tracker.sync(m)}
-        else tracker.stopSharing()
+        if(!m.online) tracker.stopSharing()
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tracker.checkExpiry() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { m.positions=emptyList() }
@@ -123,9 +119,7 @@ private suspend fun WanderModel.watchPositions(server: Api)=coroutineScope {
         if(m.following) m.center(point,maxOf(15.0,m.camera.zoom))
         if(fix.hasBearing() && fix.hasSpeed() && m.direction==null)
             m.direction=heading(null,null,null,null,fix.bearing.toDouble(),fix.speed.toDouble())
-        val result=course?.project(point,m.along)
-        m.hit=result
-        if(result!=null && !result.off(fix.accuracy.toDouble())) m.along=result.distance
+        m.hit=m.navigation?.hit
         delay((fix.time+30000-System.currentTimeMillis()).coerceAtLeast(0))
         m.hit=null
     }
@@ -171,7 +165,7 @@ private suspend fun WanderModel.watchPositions(server: Api)=coroutineScope {
     val tracker=m.tracker
     val current=tracker.current ?: return
     val active=m.active
-    val course=remember(active) { active?.let(::Course) }
+    val course=m.course
     val fix=tracker.fix
     var stop by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -208,10 +202,10 @@ private suspend fun WanderModel.watchPositions(server: Api)=coroutineScope {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                 if(tracker.audience!=null) TextButton(tracker::stopSharing) { Text("Teilen beenden") }
                 else TextButton({m.page=Page.PEOPLE}) {Text("Live teilen")}
-                if(active!=null) IconButton({m.plan(active)}) {Icon(Icons.Default.Edit,"Live-Route bearbeiten")}
+                if(active!=null) IconButton({m.plan(active)}) {Icon(vector(R.drawable.ic_edit),"Live-Route bearbeiten")}
                 if(current.running==null) TrackingAction(m,active,true)
-                else IconButton({tracker.pause()}) {Icon(Icons.Default.Pause,"Pause")}
-                IconButton({stop=true},enabled=!tracker.closing) {Icon(Icons.Default.Stop,"Aufzeichnung beenden",tint=pink)}
+                else IconButton({tracker.pause()}) {Icon(vector(R.drawable.ic_pause),"Pause")}
+                IconButton({stop=true},enabled=!tracker.closing) {Icon(vector(R.drawable.ic_stop),"Aufzeichnung beenden",tint=pink)}
             }
         }
     }

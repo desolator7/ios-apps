@@ -28,9 +28,11 @@ jobs:
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/WanderNavi" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER="io.github.$GITHUB_REPOSITORY_OWNER.WanderNavi" \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" build
           mkdir Payload
           cp -R "$RUNNER_TEMP/WanderNavi/Build/Products/Release-iphoneos/WanderNavi.app" Payload/
+          test "$(plutil -extract CFBundleIdentifier raw Payload/WanderNavi.app/Info.plist)" = "io.github.$GITHUB_REPOSITORY_OWNER.WanderNavi"
           lipo Payload/WanderNavi.app/WanderNavi -verify_arch arm64
           otool -L Payload/WanderNavi.app/WanderNavi | grep -F '@rpath/MapLibre.framework/MapLibre'
           lipo Payload/WanderNavi.app/Frameworks/MapLibre.framework/MapLibre -verify_arch arm64

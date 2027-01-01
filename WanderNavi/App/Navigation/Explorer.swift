@@ -34,6 +34,15 @@ struct MapPlace: Identifiable, Decodable, Hashable {
     let collected: Bool?
     let goal: String
 
+    enum Goal: Hashable {
+        case named(category: Int, code: String)
+        case site(category: Int, id: Int)
+    }
+
+    var stampGoal: Goal {
+        goal.isEmpty ? .site(category: categoryID, id: id) : .named(category: categoryID, code: goal)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, name, description, location, category, color, icon, lat, lon, categoryID = "category_id"
         case visibility, editable, photos, photoInfo = "photo_info", primary, version, values, goal, categoryIcon = "category_icon"
@@ -103,6 +112,8 @@ private extension RoutePoint {
 }
 
 extension Tour {
+    var hasNavigableRoute: Bool { lines.contains { $0.count > 1 } }
+
     private var roundTrip: Bool {
         isLoop ?? (lines.first?.first?.near(lines.last?.last) == true)
     }
@@ -156,6 +167,19 @@ extension Tour {
 
 /// The first photo anchors its group. Grid cells only limit the distance checks.
 struct PhotoMarkers {
+    private struct Location: Hashable {
+        let photo: Int
+        let longitude, latitude: Double
+    }
+
+    static func distinct(_ photos: some Sequence<PhotoInfo>) -> [PhotoInfo] {
+        var seen = Set<Location>()
+        return photos.sorted { $0.id < $1.id }.filter { photo in
+            guard let position = photo.position else { return false }
+            return seen.insert(Location(photo: photo.photoID, longitude: position.lon, latitude: position.lat)).inserted
+        }
+    }
+
     private let radius: CGFloat = 40
     private let searchBounds: CGRect
     private var cells: [SIMD2<Int>: [Int]] = [:]
@@ -270,6 +294,22 @@ struct ExplorerSettings: Codable, Equatable {
     var tourOrder: [TourCriterion]?
     var osmZoom = 12, placeZoom = 0, tourZoom = 0
     var placeNames = 13, tourNames = 20, osmNames = 20
+
+    func matchingPlaces(_ places: [MapPlace]) -> [MapPlace] {
+        // A collected alternative may lie outside the current search or viewport.
+        let done: Set<MapPlace.Goal> = stamps == "Offen" ? Set(places.lazy.filter { $0.collected == true }.map(\.stampGoal)) : []
+        return places.filter { place in
+            guard category == 0 || place.categoryID == category else { return false }
+            switch stamps {
+            case "Offen": guard place.collected == false, !done.contains(place.stampGoal) else { return false }
+            case "Offene Standorte": guard place.collected == false else { return false }
+            case "Gesammelt": guard place.collected == true else { return false }
+            default: break
+            }
+            return placeQuery.isEmpty || [place.name, place.category, place.description, place.location]
+                .contains { $0.localizedStandardContains(placeQuery) }
+        }
+    }
 
     var hasTourFilters: Bool {
         !tourQuery.isEmpty || tourArea || year != -1 || status != "Alle" || !activity.isEmpty || !visibility.isEmpty

@@ -12,14 +12,14 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -49,8 +49,10 @@ import kotlin.math.*
     }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { locate() }
     FilledTonalIconButton({ permission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION)) },
-        Modifier.size(42.dp),shape=MaterialTheme.shapes.medium) { Icon(Icons.Default.MyLocation,"Standort") }
+        Modifier.size(42.dp),shape=MaterialTheme.shapes.medium) { Icon(vector(R.drawable.ic_my_location),"Standort") }
 }
+
+@Composable fun vector(@DrawableRes id: Int) = ImageVector.vectorResource(id)
 
 @Composable fun Action(label: String,icon: ImageVector,click: ()->Unit) {
     Button(click,Modifier.fillMaxWidth().heightIn(min=50.dp),shape=RoundedCornerShape(10.dp),
@@ -61,7 +63,7 @@ import kotlin.math.*
 @Composable fun Choice(label: String,values: Map<String,String>,value: String,pick: (String)->Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton({open=true}) { Text(values[value] ?: label,maxLines=1); Icon(Icons.Default.ArrowDropDown,null) }
+        OutlinedButton({open=true}) { Text(values[value] ?: label,maxLines=1); Icon(vector(R.drawable.ic_arrow_drop_down),null) }
         DropdownMenu(open,{open=false},Modifier.heightIn(max=360.dp)) {
             for ((k,v) in values) DropdownMenuItem({Text(v)}, {open=false;pick(k)})
         }
@@ -90,13 +92,13 @@ import kotlin.math.*
     m.changing?.let { next ->
         AlertDialog(onDismissRequest={m.changing=null},title={Text("Aktive Route wechseln?")},
             text={Text("Die bisherige Spur bleibt erhalten. Zu „${next.name}“ wechseln?")},
-            confirmButton={TextButton({m.active=next;m.along=0.0;m.changing=null;m.frame(next);m.panel=0f}){Text("Übernehmen")}},
+            confirmButton={TextButton({m.active=next;m.changing=null;m.frame(next);m.panel=0f}){Text("Übernehmen")}},
             dismissButton={TextButton({m.changing=null}){Text("Bisherige Route behalten")}})
     }
     if(m.page!=Page.EXPLORE) {
         Column {
             Row(verticalAlignment=Alignment.CenterVertically) {
-                IconButton({m.page=Page.EXPLORE}) { Icon(Icons.Default.ArrowBack,"Zurück") }
+                IconButton({m.page=Page.EXPLORE}) { Icon(vector(R.drawable.ic_arrow_back),"Zurück") }
                 Text("WanderNavi",fontWeight=FontWeight.Bold)
             }
             when(m.page) {
@@ -116,7 +118,7 @@ import kotlin.math.*
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),verticalAlignment=Alignment.CenterVertically) {
             Box {
-                IconButton({menu=true}) { Icon(Icons.Default.Menu,"Menü") }
+                IconButton({menu=true}) { Icon(vector(R.drawable.ic_menu),"Menü") }
                 DropdownMenu(menu,{menu=false}) {
                     fun open(page: Page) { menu=false; m.page=page }
                     DropdownMenuItem({Text("GPX-Aufzeichnungen")},{open(Page.ARCHIVE)})
@@ -133,9 +135,9 @@ import kotlin.math.*
                 }
             }
             Text("WanderNavi",Modifier.weight(1f),fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1)
-            IconButton({m.page=Page.SEARCH}) { Icon(Icons.Default.Search,"Ort suchen") }
-            IconButton({m.toggle("photos")}) { Icon(Icons.Default.Photo,"Fotos",tint=if(m.option.on("photos")) gold else LocalContentColor.current) }
-            IconButton({m.page=Page.LAYERS}) { Icon(Icons.Default.Layers,"Karten und Ebenen") }
+            IconButton({m.page=Page.SEARCH}) { Icon(vector(R.drawable.ic_search),"Ort suchen") }
+            IconButton({m.toggle("photos")}) { Icon(vector(R.drawable.ic_photo),"Fotos",tint=if(m.option.on("photos")) gold else LocalContentColor.current) }
+            IconButton({m.page=Page.LAYERS}) { Icon(vector(R.drawable.ic_layers),"Karten und Ebenen") }
         }
         if (m.busy || m.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -167,9 +169,9 @@ import kotlin.math.*
                     Text(title,Modifier.padding(start=4.dp),fontSize=14.sp,maxLines=1,color=tint)
                 }
             }
-            tab("Touren",Icons.Default.Terrain,!m.placesTab && m.panel>0f) {m.browse(false)}
-            tab("Orte",Icons.Default.Place,m.placesTab && m.panel>0f) {m.browse(true)}
-            tab("Planer",Icons.Default.Edit,false) {m.plan()}
+            tab("Touren",vector(R.drawable.ic_terrain),!m.placesTab && m.panel>0f) {m.browse(false)}
+            tab("Orte",vector(R.drawable.ic_place),m.placesTab && m.panel>0f) {m.browse(true)}
+            tab("Planer",vector(R.drawable.ic_edit),false) {m.plan()}
             if(m.tracker.current==null) TrackingAction(m,m.active ?: m.selected?.takeIf {it.detail},true)
         }
     }
@@ -187,20 +189,20 @@ import kotlin.math.*
     }
     LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         if(m.api==null || m.api?.canRead==false && m.online) item {
-            Action("Server und Anmeldung",Icons.Default.Login) {m.page=Page.SERVER}
+            Action("Server und Anmeldung",vector(R.drawable.ic_login)) {m.page=Page.SERVER}
         }
         item {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 OutlinedTextField(o.text(key),{m.set(key,it)},Modifier.weight(1f),singleLine=true,
                     label={Text(if(isPlace) "Orte durchsuchen" else "Touren durchsuchen")})
-                IconButton({filters=!filters;m.panel=.9f}) { Icon(Icons.Default.Tune,"Filter und Sortierung") }
+                IconButton({filters=!filters;m.panel=.9f}) { Icon(vector(R.drawable.ic_tune),"Filter und Sortierung") }
             }
         }
         if(filters) item { Filters(m) }
         item { Text("${items.size} "+if(isPlace) "Orte" else "Touren",style=MaterialTheme.typography.labelMedium) }
         items(items,key={it.id}) { item ->
             Row(Modifier.fillMaxWidth().clickable {m.select(item)}.padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically) {
-                if(item.tour) TourCover(m,item) else Icon(if(item.collected==true) Icons.Default.CheckCircle else Icons.Default.LocationOn,
+                if(item.tour) TourCover(m,item) else Icon(if(item.collected==true) vector(R.drawable.ic_check_circle) else vector(R.drawable.ic_location_on),
                     null,tint=if(item.collected==true) green else MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(horizontal=10.dp)) {
                     Text(item.name,fontWeight=FontWeight.SemiBold)
@@ -212,7 +214,7 @@ import kotlin.math.*
                         else->""
                     }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "),style=MaterialTheme.typography.bodySmall)
                 }
-                Icon(Icons.Default.ChevronRight,null)
+                Icon(vector(R.drawable.ic_chevron_right),null)
             }
             HorizontalDivider()
         }
@@ -230,7 +232,8 @@ import kotlin.math.*
         if(m.placesTab) {
             Choice("Kategorie",mapOf("0" to "Alle Kategorien")+m.places.associate {
                 it.raw.str("category_id") to it.raw.str("category") },o.number("category").toString()) {m.set("category",it.toInt())}
-            if (!guest) option("stamps","Alle Stempel",mapOf("Gesammelt" to "Gesammelt","Offen" to "Offen"))
+            if (!guest) option("stamps","Alle Stempel",mapOf("Gesammelt" to "Gesammelt",
+                "Offen" to "Offene Ziele","Standort" to "Offene Standorte"))
         } else {
             if (!guest) {
                 option("status","Alle",listOf("Geplant","Tourenbuch","Eigene").associateWith {it})
@@ -252,9 +255,9 @@ import kotlin.math.*
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Choice("Kriterium",remaining+(k to sortKeys.getValue(k)),k){replace(it)}
                     IconButton({replace(if(k==field) "-$k" else k)}) {
-                        Icon(if(k==field) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,"Reihenfolge umkehren")
+                        Icon(if(k==field) vector(R.drawable.ic_arrow_upward) else vector(R.drawable.ic_arrow_downward),"Reihenfolge umkehren")
                     }
-                    if(order.size>1) IconButton({update(order-field)}) {Icon(Icons.Default.Close,"Entfernen")}
+                    if(order.size>1) IconButton({update(order-field)}) {Icon(vector(R.drawable.ic_close),"Entfernen")}
                 }
             }
             if(remaining.isNotEmpty()) Choice("+ Kriterium",remaining,""){update(order+it)}
@@ -287,8 +290,8 @@ import kotlin.math.*
                 val description=stop.str("description")
                 if(description.isNotBlank()) Text(description,style=MaterialTheme.typography.bodySmall)
             }
-            if(stop.str("role")=="note") Icon(Icons.Default.Info,"Hinweis",Modifier.size(18.dp))
-            Icon(Icons.Default.Place,"Auf der Karte zeigen",Modifier.size(18.dp))
+            if(stop.str("role")=="note") Icon(vector(R.drawable.ic_info),"Hinweis",Modifier.size(18.dp))
+            Icon(vector(R.drawable.ic_place),"Auf der Karte zeigen",Modifier.size(18.dp))
         }
     }
 }
@@ -299,27 +302,27 @@ import kotlin.math.*
     if(marker!=null && stop!=null) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                IconButton(m::closeDetails) { Icon(Icons.Default.ArrowBack,"Zur Tour") }
+                IconButton(m::closeDetails) { Icon(vector(R.drawable.ic_arrow_back),"Zur Tour") }
                 WaypointNumber(marker.symbol,marker.endpoint)
                 Text(marker.title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
-                if(marker.note) Icon(Icons.Default.Info,"Hinweis")
+                if(marker.note) Icon(vector(R.drawable.ic_info),"Hinweis")
             }
             if(stop.str("description").isNotBlank()) Text(stop.str("description"))
             val photos=stop.strings("photos")
-            if(photos.isNotEmpty()) OutlinedButton({m.preview=photos}) { Icon(Icons.Default.Photo,null);Text("Fotos") }
+            if(photos.isNotEmpty()) OutlinedButton({m.preview=photos}) { Icon(vector(R.drawable.ic_photo),null);Text("Fotos") }
             if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(Item(stop,Kind.PIN))}) { Text("Im Planer öffnen") }
         }
         return
     }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            if(item.tour) IconButton(m::closeDetails) {Icon(Icons.Default.ArrowBack,"Zur Tourenliste")}
+            if(item.tour) IconButton(m::closeDetails) {Icon(vector(R.drawable.ic_arrow_back),"Zur Tourenliste")}
             Text(item.name,Modifier.weight(1f),fontSize=23.sp,fontWeight=FontWeight.Bold)
-            if(!item.tour) IconButton(m::closeDetails) {Icon(Icons.Default.Close,"Details schließen")}
+            if(!item.tour) IconButton(m::closeDetails) {Icon(vector(R.drawable.ic_close),"Details schließen")}
         }
         if(item.tour) Metrics(item) else {
             Text(listOf(item.raw.str("category"),item.location).filter { it.isNotEmpty() }.joinToString(" · "))
-            if (item.collected!=null && m.api?.uid!=null) Action(if (item.collected) "Stempel entfernen" else "Stempel sammeln",Icons.Default.Verified) {m.stamp(item)}
+            if (item.collected!=null && m.api?.uid!=null) Action(if (item.collected) "Stempel entfernen" else "Stempel sammeln",vector(R.drawable.ic_verified)) {m.stamp(item)}
         }
         if(item.detail) {
             if(m.tracker.current==null) TrackingAction(m,item)
@@ -329,7 +332,7 @@ import kotlin.math.*
         if(m.online && m.api?.uid!=null) OutlinedButton({m.plan(item)}) {
             Text(if(!item.tour) "Im Planer öffnen" else if(item.editable) "Bearbeiten" else "Kopie planen")
         }
-        if(m.online && item.kind!=Kind.PIN) OutlinedButton({m.page=Page.PHOTOS}) {Icon(Icons.Default.Photo,null);Text("Fotos")}
+        if(m.online && item.kind!=Kind.PIN) OutlinedButton({m.page=Page.PHOTOS}) {Icon(vector(R.drawable.ic_photo),null);Text("Fotos")}
         if(item.raw.str("description").isNotBlank()) Text(item.raw.str("description"))
         if(item.tour) {
             Text(listOfNotNull(sports[item.raw.str("activity")],visibility[item.raw.str("visibility")],item.location,

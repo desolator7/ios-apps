@@ -1,6 +1,8 @@
 package org.wandernavi
 
 import android.location.Location
+import androidx.lifecycle.ViewModelProvider
+import org.json.JSONObject
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +21,7 @@ class RestartTest {
     private val instrumentation get()=InstrumentationRegistry.getInstrumentation()
     private val tracker get()=(instrumentation.targetContext.applicationContext as WanderApp).tracker
     private val marker get()=File(instrumentation.targetContext.filesDir,"restart-test")
+    private val model get()=ViewModelProvider(compose.activity)[WanderModel::class.java]
     @Before fun enabled() {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("restart")=="emulator")
         compose.waitUntil(15000) {tracker.ready}
@@ -33,22 +36,29 @@ class RestartTest {
         instrumentation.runOnMainSync { tracker.receive(fix) }
         val deadline=System.currentTimeMillis()+8000
         while(System.currentTimeMillis()<deadline) {
-            if(tracker.points.any {it.lat==lat}) return
+            if(tracker.points.any {it.lat==lat} && tracker.fix?.latitude==lat) return
             Thread.sleep(100)
         }
         fail("No durable sample at $lat")
     }
     @Test fun startInBackground() {
         assertNull(tracker.current)
-        compose.onNodeWithContentDescription("GPX-Aufzeichnung starten").performClick()
+        compose.runOnIdle {
+            model.active=Item(JSONObject("""{"id":42,"revision":7,"segments":[{"points":[[10,51],[10,51.01]]}]}"""))
+        }
+        compose.onNodeWithContentDescription("Live navigieren").performClick()
         compose.waitUntil(15000) {tracker.current?.running!=null}
         Thread.sleep(1200)
         sample(51.0)
+        compose.runOnIdle {
+            model.active=Item(JSONObject("""{"id":11,"revision":3,"segments":[{"points":[[10,51],[10.001,51.001],[10,51.001],[10,51]]}]}"""))
+        }
         val activity=compose.activity
         instrumentation.runOnMainSync {activity.moveTaskToBack(true)}
         Thread.sleep(1200)
         sample(51.001)
         assertNotNull(tracker.current?.running)
+        assertTrue(tracker.navigation!!.along>180.0)
         marker.writeText(tracker.current!!.id)
         // The workflow terminates the process while the recording is still running.
         Thread.sleep(60000)
@@ -60,6 +70,12 @@ class RestartTest {
         assertEquals(id,before.id)
         assertNull(before.running)
         assertTrue(before.interrupted)
+        assertEquals(42,JSONObject(before.original!!).getInt("id"))
+        compose.runOnIdle {
+            assertEquals(11,model.active?.id)
+            assertTrue(model.along>180.0)
+            assertSame(tracker.navigation?.course,model.course)
+        }
         assertTrue(tracker.points.any {it.lat==51.001})
         compose.onNodeWithContentDescription("Weiter").performClick()
         compose.waitUntil(15000) {tracker.current?.running!=null}
