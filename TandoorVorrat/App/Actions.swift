@@ -20,6 +20,26 @@ struct PackSheet: View {
     }
 }
 
+private struct ShelfDateField: View {
+    @Binding var text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            TextField("TT.MM.JJJJ", text: Binding(
+                get: { text },
+                set: { if let formatted = ShelfDate.formatInput($0) { text = formatted } }
+            ))
+            .keyboardType(.numberPad)
+            .monospacedDigit()
+            .accessibilityLabel("Mindesthaltbarkeitsdatum")
+            .accessibilityHint("Tag, Monat und Jahr oder Monat und vierstelliges Jahr als Ziffern eingeben.")
+            if let iso = ShelfDate.manual(text), text != ShelfDate.show(iso) {
+                Text(ShelfDate.show(iso)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
 struct PackForm: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
@@ -65,9 +85,11 @@ struct PackForm: View {
             if pack.incoming {
                 if store.dateHint == pack.id { Text("MHD unklar. Erneut auf das Datum tippen oder eintragen.").foregroundStyle(.orange) }
                 HStack {
-                    TextField("TT.MM.JJJJ", text: $date).keyboardType(.numbersAndPunctuation)
-                    Button("MHD setzen") { store.date(pack.id, ShelfDate.candidates(date).first) }
-                        .buttonStyle(.borderless).disabled(ShelfDate.candidates(date).count != 1)
+                    ShelfDateField(text: $date)
+                    Button("MHD setzen") {
+                        if let iso = ShelfDate.manual(date) { store.date(pack.id, iso) }
+                    }
+                    .buttonStyle(.borderless).disabled(ShelfDate.manual(date) == nil)
                 }
                 .onAppear { date = pack.expiry.map { ShelfDate.show($0) } ?? "" }
                 if pack.expiry != nil {
@@ -357,8 +379,8 @@ struct EditLot: View {
     private var valid: Bool {
         if action == "expires" {
             if date.isEmpty { return lot.expires != nil }
-            let candidates = ShelfDate.candidates(date)
-            return candidates.count == 1 && candidates.first != lot.expires
+            guard let iso = ShelfDate.manual(date) else { return false }
+            return iso != lot.expires
         }
         guard let value = Decimal.input(quantity) else { return false }
         return action == "set" || (value > 0 && value <= lot.value && (action != "move" || target != 0))
@@ -378,7 +400,7 @@ struct EditLot: View {
                     Text("MHD ändern").tag("expires")
                 }
                 if action == "expires" {
-                    TextField("TT.MM.JJJJ", text: $date).keyboardType(.numbersAndPunctuation)
+                    ShelfDateField(text: $date)
                     Button("MHD leeren") { date = "" }
                 } else {
                     HStack {
@@ -403,7 +425,7 @@ struct EditLot: View {
                     let id = UUID()
                     let amount = Decimal.input(quantity).map { NSDecimalNumber(decimal: $0).stringValue }
                     let command = Command(item: id, kind: "manage", location: lot.location,
-                        expires: action == "expires" ? ShelfDate.candidates(date).first : nil,
+                        expires: action == "expires" ? ShelfDate.manual(date) : nil,
                         entry: lot.id, expected: lot.expected, action: action, target: action == "move" ? target : nil,
                         amount: action == "expires" ? nil : amount)
                     if store.editStock(command) { submitted = id }

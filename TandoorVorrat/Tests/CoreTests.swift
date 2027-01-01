@@ -158,13 +158,93 @@ final class CoreTests: XCTestCase {
     }
 
     func testDate() {
-        XCTAssertEqual(ShelfDate.reliable("03.04.27", "03.04.2027", year: 2027), "2027-04-03")
+        XCTAssertEqual(ShelfDate.reliable(["03.04.27", "03.04.2027"], year: 2027), "2027-04-03")
         XCTAssertEqual(ShelfDate.candidates("27.04.2027 L208261220"), ["2027-04-27"])
         XCTAssertTrue(ShelfDate.candidates("29.02.27 04.27.2027").isEmpty)
         XCTAssertEqual(ShelfDate.candidates("29.02.28"), ["2028-02-29"])
-        XCTAssertNil(ShelfDate.reliable("03.04.27 04.05.27", "03.04.27", year: 2027))
-        XCTAssertNil(ShelfDate.reliable("Prod. 03.04.27", "03.04.27", year: 2027))
+        XCTAssertNil(ShelfDate.reliable(["03.04.27 04.05.27", "03.04.27"], year: 2027))
+        XCTAssertNil(ShelfDate.reliable(["Prod. 03.04.27", "03.04.27"], year: 2027))
     }
+
+    func testPrintedBestBeforeDates() {
+        let cases = [
+            ("PROD: 19/01/2026\nMHD: 19/01/2028\nLOT NO: 2715.312001020", "2028-01-19"),
+            ("30.07.2023.", "2023-07-30"),
+            ("3O.O7.2O23", "2023-07-30"),
+            ("MHD:2I,01,20", "2020-01-21"),
+            ("27 04 2027", "2027-04-27"),
+            ("Best before\nMindestens haltbar bis\n12/2023\nVN/600/III/003", "2023-12-31"),
+            ("1857607 DE\n04/2020\nL454070", "2020-04-30"),
+            ("MHD:21.01.20", "2020-01-21"),
+            ("02/2028", "2028-02-29"),
+            ("MHD 02.2027", "2027-02-28"),
+            ("01-09-27", "2027-09-01"),
+            ("19 / 01 / 2028", "2028-01-19")
+        ]
+        for (text, expected) in cases {
+            XCTAssertEqual(ShelfDate.reliable([text, text], year: 2027), expected, text)
+        }
+    }
+
+    func testExpiryLabelsAndManufacturingDates() {
+        for label in ["PROD", "MFG", "MFD", "M.F.G.", "Manufactured on", "Production date",
+                      "Date of manufacture", "Packed on", "PKD", "PRD", "D.O.P.", "LOT", "Batch", "Hergestellt am"] {
+            let text = "\(label): 19/01/2026"
+            XCTAssertNil(ShelfDate.reliable([text, text], year: 2027), label)
+            XCTAssertNil(ShelfDate.reliable([text, "19/01/2026", "19/01/2026"], year: 2027), label)
+        }
+        for label in ["Best Before", "Best before end", "BEST BY", "Best-Before", "Best Bef.", "Best if used by", "BB", "BBE",
+                      "B.B.E.", "B/B", "BBD", "EXP", "EXPIRY DATE", "Use by", "MHD", "Mind. haltbar bis"] {
+            let first = "MFG 19/01/2026 \(label): 19/01/2028"
+            let second = "\(label)\n19.01.28\nProduction date: 19.01.26"
+            XCTAssertEqual(ShelfDate.reliable([first, second], year: 2027), "2028-01-19", label)
+        }
+        let fragments: [(text: String, box: CGRect)] = [
+            ("19/01/28", CGRect(x: 0.4, y: 0.51, width: 0.35, height: 0.05)),
+            ("MFG", CGRect(x: 0.1, y: 0.6, width: 0.2, height: 0.05)),
+            ("19/01/26", CGRect(x: 0.4, y: 0.6, width: 0.35, height: 0.05)),
+            ("BBE", CGRect(x: 0.1, y: 0.5, width: 0.2, height: 0.05))
+        ]
+        let lines = ShelfDate.lines(fragments)
+        XCTAssertEqual(lines, "MFG 19/01/26\nBBE 19/01/28")
+        XCTAssertEqual(ShelfDate.reliable([lines, "", "19 01 2028"], year: 2027), "2028-01-19")
+    }
+
+    func testDoNotGuessInvalidOrConflictingDates() {
+        for text in ["31/04/2027", "29 02 2027", "12/27", "13/2027", "LOT 04/2020",
+                     "04/27/2027", "123456789", "2715.312001020", "BBE 30.02.2027 01/2027",
+                     "EXP 27.01.27 BBE 28.01.27", "PROD / EXP 30.12.2026", "PROD 01.02.26\n03.04.27", "01.02.27 03.04.27"] {
+            XCTAssertNil(ShelfDate.reliable([text, text], year: 2027), text)
+        }
+        XCTAssertNil(ShelfDate.reliable(["", "27 04 2027", ""], year: 2027))
+        XCTAssertNil(ShelfDate.reliable(["27.04.27", "28.04.27", "27.04.27"], year: 2027))
+        XCTAssertNil(ShelfDate.reliable(["01/01/99", "01/01/99"], year: 2027))
+    }
+
+    func testNumericDateField() throws {
+        for (input, shown, expected) in [("27042027", "27.04.2027", "2027-04-27"),
+                                          ("030427", "03.04.27", "2027-04-03"),
+                                          ("210120", "21.01.20", "2020-01-21"),
+                                          ("122023", "12.2023", "2023-12-31"),
+                                          ("042020", "04.2020", "2020-04-30"),
+                                          ("022028", "02.2028", "2028-02-29")] {
+            var text = ""
+            for digit in input { text = try XCTUnwrap(ShelfDate.formatInput(text + String(digit))) }
+            XCTAssertEqual(text, shown)
+            XCTAssertEqual(ShelfDate.manual(text), expected)
+            while !text.isEmpty {
+                let shorter = try XCTUnwrap(ShelfDate.formatInput(String(text.dropLast())))
+                XCTAssertLessThan(shorter.count, text.count)
+                text = shorter
+            }
+        }
+        XCTAssertEqual(ShelfDate.formatInput("19/01/2028"), "19.01.2028")
+        XCTAssertEqual(ShelfDate.formatInput("27 04 2027"), "27.04.2027")
+        for text in ["", "1220", "01012", "2704202", "31022027", "290227", "123456789", "X120127"] {
+            XCTAssertNil(ShelfDate.manual(text), text)
+        }
+    }
+
     func testOrderAndStaleResults() throws {
         var log = Journal()
         for direction in ["add","add","remove"] {

@@ -21,8 +21,18 @@ Das iPhone merkt sich die gewählte Helligkeit.
 
 Jede Packung bleibt einzeln auswählbar. Eindeutige EANs werden sofort gebucht,
 bei unbekanntem Nettoinhalt als ein Stück.
-Bei aktiviertem MHD auf das Datum tippen. Die lokale Erkennung liest Tag, Monat
-und Jahr. Ein Tipp auf die Zeile öffnet die einzelnen Packungen.
+
+Bei aktiviertem **MHD** auf das Datum im Kamerabild tippen. Das iPhone liest
+Tag, Monat und Jahr mit Punkten, Schrägstrichen, Bindestrichen oder Leerzeichen.
+Bei mehreren Daten helfen Aufdrucke wie „MHD“, „Best before“, „BBE“ und „EXP“.
+Herstellungsdaten mit „PROD“ oder „MFG“ werden ignoriert. Zwei Bilder müssen
+dasselbe Datum ergeben. Auch ältere Daten sind möglich.
+
+Ein Tipp auf die Artikelzeile öffnet die einzelnen Packungen. Für die manuelle
+MHD-Eingabe hier und unter **Vorräte** genügen Ziffern. Die App fügt die Punkte
+selbst ein. Aus 27042027 oder 270427 wird der 27. April 2027. Bei Monat
+und vierstelligem Jahr gilt der letzte Tag des Monats. Die Kamera liest etwa
+„04/2020“, im Eingabefeld genügt 042020. Beides ergibt den 30. April 2020.
 
 **Vorräte** zeigt die Orte des Haushalts. Nach einem Produkt suchen oder einen
 Ort auswählen, dann die einzelne Packung zum Bearbeiten öffnen.

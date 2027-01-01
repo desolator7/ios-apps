@@ -82,35 +82,6 @@ struct ScanGate {
     }
 }
 
-enum ShelfDate {
-    static func candidates(_ text: String) -> Set<String> {
-        let input = text.replacingOccurrences(of: " .", with: ".").replacingOccurrences(of: ". ", with: ".")
-        let regex = try! NSRegularExpression(pattern: #"(?<![0-9])([0-9]{2})\.([0-9]{2})\.([0-9]{4}|[0-9]{2})(?![0-9])"#)
-        let calendar = Calendar(identifier: .gregorian)
-        return Set(regex.matches(in: input, range: NSRange(input.startIndex..., in: input)).compactMap { match -> String? in
-            let values = (1...3).map { (input as NSString).substring(with: match.range(at: $0)) }
-            guard let day = Int(values[0]), let month = Int(values[1]), let number = Int(values[2]) else { return nil }
-            let year = values[2].count == 2 ? 2000 + number : number
-            let parts = DateComponents(year: year, month: month, day: day)
-            guard (2000...2099).contains(year), parts.isValidDate(in: calendar) else { return nil }
-            return "\(year)-\(values[1])-\(values[0])"
-        })
-    }
-
-    static func reliable(_ first: String, _ second: String, year: Int) -> String? {
-        let dates = candidates(first)
-        let text = (first + " " + second).lowercased()
-        guard !["produktion", "hergestellt", "abgefüllt", "abfuell", "prod.", "mfg", "verpackt"].contains(where: { text.contains($0) }),
-              dates.count == 1, dates == candidates(second), let iso = dates.first,
-              let value = Int(iso.prefix(4)), (year-3...year+15).contains(value) else { return nil }
-        return iso
-    }
-
-    static func show(_ iso: String?) -> String {
-        iso?.split(separator: "-").reversed().joined(separator: ".") ?? "Kein MHD"
-    }
-}
-
 extension Decimal {
     var german: String { NSDecimalNumber(decimal: self).stringValue.replacingOccurrences(of: ".", with: ",") }
     static func input(_ text: String) -> Decimal? {

@@ -78,6 +78,7 @@ struct ScannerScreen: View {
                 store.scan(code)
             }
             camera.onDate = { id, iso in
+                guard store.target == id, store.direction == "add", mhd else { return }
                 if let iso { store.date(id, iso) }
                 else { store.dateHint = id; store.notice("Datum unklar · erneut tippen") }
             }

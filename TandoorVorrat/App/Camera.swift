@@ -14,7 +14,13 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
     private var lastFrame = 0.0
     private var lastRate = 0.0
     private var capture: ((Data?) -> Void)?
-    private var dateRequest: (CGPoint, UUID, Double, String?)?
+    private struct DateRequest {
+        let area: CGRect
+        let pack: UUID
+        var nextFrame: Double
+        var frames: [String] = []
+    }
+    private var dateRequest: DateRequest?
     private var recognizing = false
     private var suppressUntil = 0.0
     private weak var preview: AVCaptureVideoPreviewLayer?
@@ -218,30 +224,34 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
                 camera.unlockForConfiguration()
             }
         }
-        if let task = dateRequest, now >= task.2, !recognizing {
+        if let task = dateRequest, now >= task.nextFrame, !recognizing {
             recognizing = true
-            let point = task.0
-            let area = CGRect(x: point.x - 0.065, y: (1 - point.y) - 0.32, width: 0.13, height: 0.64)
-                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
             DispatchQueue.global(qos: .userInitiated).async {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
+                request.recognitionLanguages = ["de-DE", "en-US"]
                 request.usesLanguageCorrection = false
-                request.regionOfInterest = CGRect(x: area.minY, y: 1 - area.maxX, width: area.height, height: area.width)
+                request.minimumTextHeight = 0.008
+                request.regionOfInterest = task.area
                 try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right).perform([request])
-                let text = (request.results ?? []).compactMap { row -> String? in
-                    guard let best = row.topCandidates(1).first, best.confidence > 0.72 else { return nil }
-                    return best.string
-                }.joined(separator: "\n")
+                let text = ShelfDate.lines((request.results ?? []).compactMap { row in
+                    guard let best = row.topCandidates(1).first, best.confidence >= 0.5 else { return nil }
+                    return (best.string, row.boundingBox)
+                })
+                let frames = task.frames + [text]
+                let year = Calendar(identifier: .gregorian).component(.year, from: Date())
+                let date = frames.count >= 2 ? ShelfDate.reliable(frames, year: year) : nil
                 self.queue.async {
                     self.recognizing = false
-                    guard self.dateRequest?.2 == task.2 else { return }
-                    if let first = task.3 {
+                    guard self.dateRequest?.nextFrame == task.nextFrame else { return }
+                    if date != nil || frames.count == 3 {
                         self.dateRequest = nil
                         self.suppressUntil = CACurrentMediaTime() + 0.55
-                        let date = ShelfDate.reliable(first, text, year: Calendar.current.component(.year, from: Date()))
-                        DispatchQueue.main.async { self.point = nil; self.onDate?(task.1, date) }
-                    } else { self.dateRequest = (task.0, task.1, CACurrentMediaTime() + 0.1, text) }
+                        DispatchQueue.main.async { self.point = nil; self.onDate?(task.pack, date) }
+                    } else {
+                        self.dateRequest = DateRequest(area: task.area, pack: task.pack,
+                                                       nextFrame: CACurrentMediaTime() + 0.1, frames: frames)
+                    }
                 }
             }
         }
@@ -282,7 +292,11 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
                 if camera.isFocusModeSupported(.continuousAutoFocus) { camera.focusMode = .continuousAutoFocus }
                 camera.unlockForConfiguration()
             }
-            self.dateRequest = (focus, id, CACurrentMediaTime() + 0.3, nil)
+            // The portrait preview uses a rotated sensor and Vision's origin is bottom left.
+            // Keep space before the tapped digits for labels like "MFG" and "Best before".
+            let area = CGRect(x: min(0.14, max(0, 1 - focus.y - 0.52)), y: 1 - focus.x - 0.07,
+                              width: 0.86, height: 0.14).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            self.dateRequest = DateRequest(area: area, pack: id, nextFrame: CACurrentMediaTime() + 0.3)
         }
     }
 
