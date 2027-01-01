@@ -53,8 +53,11 @@ class RecordingUploads(private val dao: Tracks,private val wait: suspend (Long)-
                             val result=send(track,points)
                             require(result.id==track.target && result.detail)
                             null
-                        } catch(e: CancellationException) { throw e }
-                        catch(e: Exception) { e }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            e
+                        }
                         if(!active()) return
                         when(uploadOutcome(failure)) {
                             UploadOutcome.AUTH -> return
