@@ -39,7 +39,9 @@ struct RecordingFinish: View {
         NavigationStack {
             List {
                 Section {
-                    Text(summary.startedAt.formatted(date: .abbreviated, time: .shortened)).font(.headline)
+                    Label(summary.startedAt.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(WanderTheme.secondaryText)
                     Metrics(distance: summary.distance, seconds: summary.duration(at: .now), ascent: summary.ascent)
                 }.wanderRow()
                 if !summary.canUpload {
@@ -54,15 +56,7 @@ struct RecordingFinish: View {
                 if let message {
                     Text(message).foregroundStyle(WanderTheme.error).wanderRow()
                 }
-                if !fromArchive {
-                    Section {
-                        Button("GPX unzugeordnet speichern") { save(nil) }
-                        Button("Verwerfen", role: .destructive) { discarding = true }
-                    } footer: {
-                        Text("Die GPX bleibt auf diesem iPhone. Du kannst sie später im Archiv zuordnen oder teilen.")
-                            .foregroundStyle(WanderTheme.mutedText)
-                    }.wanderRow()
-                }
+                if !fromArchive { localActions }
             }
             .wanderList()
             .navigationTitle(title)
@@ -105,29 +99,101 @@ struct RecordingFinish: View {
         }
     }
 
-    @ViewBuilder private var assignment: some View {
-        Section("Tourenbuch") {
+    private var assignment: some View {
+        Section {
             if let selection {
-                Text(selection.name).font(.headline)
-                Button("Andere Tour wählen") { choose = true }
-                if let replacement {
-                    Text("Die Route wurde inzwischen geändert.").foregroundStyle(WanderTheme.warning)
-                    Button("Aktuelle Version von „\(replacement.name)“ wählen") { select(replacement) }
-                } else {
-                    Picker("Begehung", selection: $visitID) {
-                        Text("Neue Begehung · \(summary.day)").tag(Int?.none)
-                        ForEach(selection.visits) { visit in
-                            Text("\(visit.date ?? "Ohne Datum") · #\(visit.id)").tag(Optional(visit.id))
+                VStack(alignment: .leading, spacing: 10) {
+                    field("Ausgewählte Tour", value: selection.name)
+                    secondaryButton("Andere Tour wählen", systemImage: "arrow.left.arrow.right") { choose = true }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    if let replacement {
+                        Label("Die Route wurde inzwischen geändert.", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(WanderTheme.warning)
+                        Button { select(replacement) } label: {
+                            actionLabel("Aktuelle Version von „\(replacement.name)“ wählen", systemImage: "arrow.clockwise")
+                        }.wanderPrimaryButton()
+                    } else {
+                        visitField(selection.visits)
+                        if checking { ProgressView("Begehungen prüfen …") }
+                        Button { confirming = true } label: {
+                            actionLabel("Tour zuordnen", systemImage: "book.closed")
                         }
-                    }.pickerStyle(.inline)
-                    if checking { ProgressView("Begehungen prüfen …") }
-                    Button("Tour zuordnen") { confirming = true }
                         .wanderPrimaryButton().disabled(checking)
+                    }
                 }
             } else {
-                Button("Tour wählen") { choose = true }
+                Button { choose = true } label: {
+                    actionLabel("Tour wählen", systemImage: "map")
+                }.wanderPrimaryButton()
             }
-        }.wanderRow()
+        } header: {
+            Text("Tourenbuch").font(.title3.bold()).textCase(nil)
+                .foregroundStyle(WanderTheme.text).accessibilityAddTraits(.isHeader)
+        }
+        .controlSize(.large).wanderRow()
+    }
+
+    @ViewBuilder private func visitField(_ visits: [RecordingTour.Visit]) -> some View {
+        let newVisit = "Neue Begehung · \(visitDate(summary.day))"
+        if visits.isEmpty {
+            field("Begehung", value: newVisit)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                fieldLabel("Begehung").accessibilityHidden(true)
+                Picker("Begehung", selection: $visitID) {
+                    Text(newVisit).tag(Int?.none)
+                    ForEach(visits) { visit in
+                        Text("\(visit.date.map(visitDate) ?? "Ohne Datum") · #\(visit.id)").tag(Optional(visit.id))
+                    }
+                }
+                .labelsHidden().pickerStyle(.menu).menuIndicator(.visible)
+                .buttonStyle(.bordered).tint(WanderTheme.accent)
+            }
+        }
+    }
+
+    private func visitDate(_ day: String) -> String {
+        day.split(separator: "-").reversed().joined(separator: ".")
+    }
+
+    private var localActions: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                secondaryButton("GPX unzugeordnet speichern", systemImage: "archivebox") { save(nil) }
+                Text("Die GPX bleibt auf diesem iPhone. Du kannst sie später im Archiv zuordnen oder teilen.")
+                    .font(.footnote).foregroundStyle(WanderTheme.mutedText)
+            }
+            secondaryButton("Verwerfen", systemImage: "trash", role: .destructive) { discarding = true }
+        }
+        .controlSize(.large).wanderRow()
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        Text(title).font(.caption.weight(.semibold)).foregroundStyle(WanderTheme.secondaryText)
+    }
+
+    private func field(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            fieldLabel(title)
+            Text(value).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func actionLabel(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .labelStyle(.titleAndIcon).font(.body.weight(.semibold))
+            .multilineTextAlignment(.center).lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+    }
+
+    private func secondaryButton(_ title: String, systemImage: String, role: ButtonRole? = nil,
+                                 action: @escaping () -> Void) -> some View {
+        let color = role == .destructive ? WanderTheme.error : WanderTheme.accent
+        return Button(role: role, action: action) {
+            actionLabel(title, systemImage: systemImage)
+        }
+        .buttonStyle(.bordered).tint(color).foregroundStyle(color)
     }
 
     private var picker: some View {

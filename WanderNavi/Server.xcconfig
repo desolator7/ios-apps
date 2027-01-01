@@ -1,4 +1,4 @@
-WANDER_VERSION = 161.27.001
+WANDER_VERSION = 161.27.005
 // Optional WanderNavi host without scheme. Users may configure it on the iPhone.
 WANDER_ORIGIN =
 PRODUCT_BUNDLE_IDENTIFIER = org.wandernavi.ios
