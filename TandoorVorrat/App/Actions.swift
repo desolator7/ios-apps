@@ -69,8 +69,8 @@ struct PackForm: View {
                     Button("MHD setzen") { store.date(pack.id, ShelfDate.candidates(date).first) }
                         .buttonStyle(.borderless).disabled(ShelfDate.candidates(date).count != 1)
                 }
-                .onAppear { if let value = pack.job?.expires ?? pack.localDate { date = ShelfDate.show(value) } }
-                if pack.job?.expires != nil || pack.localDate != nil {
+                .onAppear { date = pack.expiry.map { ShelfDate.show($0) } ?? "" }
+                if pack.expiry != nil {
                     Button("MHD leeren") { date = ""; store.date(pack.id, nil) }
                 }
             }
@@ -103,7 +103,7 @@ struct ProductForm: View {
                 details.package_amount = Decimal.input(amount).map { NSDecimalNumber(decimal: $0).stringValue }
                 details.package_unit = amount.isEmpty ? nil : unit
                 store.command(Command(item: pack.id, kind: "confirm", location: pack.location,
-                                      direction: pack.direction, details: details, expires: pack.localDate))
+                                      direction: pack.direction, details: details, expires: pack.expiry))
                 dismiss()
             }.buttonStyle(.borderedProminent)
                 .disabled(details.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||

@@ -214,7 +214,6 @@ import Network
         if state.seq > previous, let i = index(state.id) {
             if state.status == "booked" || state.status == "cancelled" {
                 journal.packs[i].draft = nil
-                journal.packs[i].localDate = nil
                 journal.packs[i].lookup = nil
                 refresh()
             } else if state.status == "review", state.searchable == true, !journal.packs[i].cancelling, config.web, journal.packs[i].lookup == nil,
@@ -251,12 +250,7 @@ import Network
                     return
                 } catch API.Problem.invalid(let reason) {
                     guard generation == epoch else { return }
-                    if let i = index(next.item) {
-                        journal.packs[i].error = reason
-                        journal.packs[i].cancelling = false
-                    }
-                    if journal.adjustment == next.item { journal.adjustment = nil }
-                    journal.outgoing.removeAll { $0.id == next.id }
+                    journal.reject(next, reason: reason)
                     banner = reason
                     persist()
                 } catch {
@@ -282,13 +276,12 @@ import Network
         }
     }
 
-    func scan(_ code: String, copy: Pack? = nil) {
+    func scan(_ code: String) {
         guard location > 0 else { banner = "Zuerst einen Vorratsort wählen."; return }
+        guard pendingPhoto == nil else { return }
         let old = journal
-        if copy == nil && pendingPhoto != nil { return }
-        let cmd = Command(item: UUID(), kind: "scan", location: copy?.location ?? location,
-                          direction: copy?.direction ?? direction, barcode: code)
-        journal.append(cmd, to: copy?.group)
+        let cmd = Command(item: UUID(), kind: "scan", location: location, direction: direction, barcode: code)
+        journal.append(cmd)
         guard persist() else { journal = old; return }
         target = cmd.direction == "add" ? cmd.item : nil
         let count = journal.groups.first?.count ?? 1
@@ -298,32 +291,30 @@ import Network
     }
 
     func plus(_ pack: Pack) {
-        if let code = pack.barcode { scan(code, copy: pack); return }
-        let id = UUID()
-        var copy = Pack(id: id, group: pack.group, direction: pack.direction, location: pack.location, barcode: nil)
-        copy.draft = pack.draft ?? Details(name: pack.job?.name ?? "", brand: pack.job?.brand,
-                                           package_amount: pack.job?.package_amount, package_unit: pack.job?.package_unit)
-        journal.packs.insert(copy, at: 0)
-        journal.currentGroup = pack.group
-        target = pack.incoming ? id : nil
-        persist()
+        let old = journal
+        guard let copy = journal.duplicate(group: pack.group) else { return }
+        guard persist() else { journal = old; return }
+        if copy.group == journal.currentGroup { target = copy.incoming ? copy.id : nil }
+        let count = journal.packs.filter { $0.group == copy.group && $0.active }.count
+        let detail = copy.expiry.map { "MHD " + ShelfDate.show($0) + " übernommen" }
+        notice("\(count)× · " + (detail ?? (copy.barcode == nil ? "Bitte bestätigen" : "Packung ergänzt")))
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        send()
     }
 
     func command(_ cmd: Command) {
         let old = journal
-        if let i = index(cmd.item) {
-            journal.packs[i].error = nil
-            if cmd.kind == "confirm" { journal.packs[i].draft = cmd.details }
-        }
-        journal.outgoing.append(cmd)
+        journal.enqueue(cmd)
         guard persist() else { journal = old; return }
         send()
     }
 
     func cancel(_ pack: Pack) {
         let id = pack.id
-        if target == id { target = nil }
         guard let i = index(id), !journal.packs[i].cancelling else { return }
+        if target == id {
+            target = journal.packs.first { $0.id != id && $0.group == pack.group && $0.active && !$0.cancelling }?.id
+        }
         if journal.packs[i].lookup != "running" { workers[id]?.cancel() }
         journal.packs[i].lookup = nil
         discardImage(id)
@@ -363,7 +354,7 @@ import Network
         journal.packs[i].error = nil
         journal.packs[i].photoMode = config.mode
         if !persist() { journal = old; discardImage(id); return }
-        if action == "add" { target = id }
+        if item == nil { target = action == "add" ? id : nil }
         pendingPhoto = nil
         notice("Foto erfasst · bitte bestätigen")
         recognize()

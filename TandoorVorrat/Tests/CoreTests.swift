@@ -67,6 +67,96 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(log.groups.map(\.count), [1, 1])
     }
 
+    func testPlusCopiesDateIntoEveryScanButCameraKeepsDatesIndependent() throws {
+        var log = Journal()
+        let id = UUID()
+        log.append(Command(item: id, kind: "scan", location: 2, direction: "add", barcode: code))
+        log.outgoing.removeAll()
+        log.receive(Job(id: id, seq: 1, status: "booked", booked: true, expires: "2027-04-27"), stream: true)
+        let second = try XCTUnwrap(log.duplicate(group: id))
+        let third = try XCTUnwrap(log.duplicate(group: id))
+        XCTAssertEqual(log.outgoing.map(\.item), [second.id, third.id])
+        XCTAssertEqual(log.outgoing.map(\.kind), ["scan", "scan"])
+        XCTAssertEqual(log.outgoing.map(\.expires), ["2027-04-27", "2027-04-27"])
+        XCTAssertTrue(log.outgoing.allSatisfy { $0.barcode == code && $0.location == 2 && $0.direction == "add" })
+        XCTAssertEqual(Set(log.packs.map(\.id)).count, 3)
+        log.append(Command(item: UUID(), kind: "scan", location: 2, direction: "add", barcode: code))
+        XCTAssertNil(log.packs[0].expiry)
+        XCTAssertNil(log.duplicate(group: id)?.expiry)
+        XCTAssertNil(log.outgoing.last?.expires)
+        XCTAssertEqual(log.groups.map(\.count), [5])
+        XCTAssertEqual(log.packs.last?.expiry, "2027-04-27")
+    }
+
+    func testPendingDateSurvivesEarlierBookingAndRestart() throws {
+        var log = Journal()
+        let id = UUID()
+        log.append(Command(item: id, kind: "scan", location: 2, direction: "add", barcode: code))
+        let edit = Command(item: id, kind: "date", expires: "2027-06-30")
+        log.enqueue(edit)
+        log.receive(Job(id: id, seq: 1, status: "booked", booked: true, last: log.outgoing.first?.id), stream: true)
+        log.outgoing.removeAll()
+        log = try JSONDecoder().decode(Journal.self, from: JSONEncoder().encode(log))
+        XCTAssertEqual(log.packs[0].expiry, edit.expires)
+        XCTAssertEqual(log.duplicate(group: id)?.expiry, edit.expires)
+        XCTAssertEqual(log.outgoing.last?.expires, edit.expires)
+        log.receive(Job(id: id, seq: 2, status: "booked", booked: true, expires: edit.expires, last: edit.id), stream: true)
+        XCTAssertNil(log.packs.last?.pendingDate)
+        XCTAssertEqual(log.packs.last?.expiry, edit.expires)
+    }
+
+    func testClearedDateOverridesOlderUpdatesAndRejectedChangeRollsBack() throws {
+        var log = Journal()
+        let id = UUID()
+        log.append(Command(item: id, kind: "scan", location: 1, direction: "add", barcode: code))
+        let edit = Command(item: id, kind: "date", expires: "2027-04-12")
+        let clear = Command(item: id, kind: "date")
+        log.enqueue(edit)
+        log.enqueue(clear)
+        log.receive(Job(id: id, seq: 2, status: "booked", booked: true, expires: edit.expires, last: edit.id), stream: true)
+        XCTAssertNil(log.packs[0].expiry)
+        let copy = try XCTUnwrap(log.duplicate(group: id))
+        XCTAssertNil(copy.expiry)
+        XCTAssertNil(log.outgoing.last?.expires)
+        XCTAssertTrue(log.dropUnsent(copy.id))
+        log.reject(clear, reason: "Test")
+        XCTAssertEqual(log.packs[0].expiry, edit.expires)
+        XCTAssertNil(log.packs[0].pendingDate)
+    }
+
+    func testHistoryPlusDoesNotReplaceCurrentScanOrCopyDateToWithdrawal() throws {
+        var log = Journal()
+        let previous = UUID(), current = UUID()
+        log.append(Command(item: previous, kind: "scan", location: 1, direction: "add", barcode: code))
+        log.enqueue(Command(item: previous, kind: "date", expires: "2027-04-27"))
+        log.append(Command(item: current, kind: "scan", location: 3, direction: "remove", barcode: code))
+        log.receive(Job(id: current, seq: 2, status: "booked", booked: true, expires: "2027-08-22"), stream: true)
+        let history = try XCTUnwrap(log.duplicate(group: previous))
+        XCTAssertEqual(history.expiry, "2027-04-27")
+        XCTAssertEqual(history.location, 1)
+        XCTAssertEqual(log.currentGroup, current)
+        XCTAssertEqual(log.packs.first?.id, current)
+        XCTAssertEqual(log.groups.map(\.count), [1, 2])
+        let withdrawal = try XCTUnwrap(log.duplicate(group: current))
+        XCTAssertNil(withdrawal.expiry)
+        XCTAssertNil(log.outgoing.last?.expires)
+        XCTAssertEqual(log.outgoing.last?.direction, "remove")
+        log.packs[0].cancelling = true
+        XCTAssertNil(log.duplicate(group: current))
+    }
+
+    func testManualPlusKeepsDateAndRequiresSeparateConfirmation() throws {
+        var log = Journal()
+        let id = UUID()
+        log.packs = [Pack(id: id, group: id, direction: "add", location: 1, barcode: nil,
+                          draft: Details(name: "Senf"), localDate: "2027-04-27")]
+        let copy = try XCTUnwrap(log.duplicate(group: id))
+        XCTAssertTrue(copy.reviewing)
+        XCTAssertEqual(copy.expiry, "2027-04-27")
+        XCTAssertEqual(copy.title, "Senf")
+        XCTAssertTrue(log.outgoing.isEmpty)
+    }
+
     func testDate() {
         XCTAssertEqual(ShelfDate.reliable("03.04.27", "03.04.2027", year: 2027), "2027-04-03")
         XCTAssertEqual(ShelfDate.candidates("27.04.2027 L208261220"), ["2027-04-27"])

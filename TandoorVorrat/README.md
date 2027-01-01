@@ -8,6 +8,17 @@ Vorratsdienstes ohne Pfad eingeben und über den Systembrowser anmelden.
 dieselbe EAN gesperrt. Eine andere EAN lässt sich sofort scannen. Für eine
 weitere gleiche Packung den Code vollständig aus dem Bild nehmen und nach
 dem Verschwinden des Schlosses erneut anvisieren oder auf **+** tippen.
+Die Leiste direkt über dem Kamerabild zeigt den letzten Scan mit Menge und
+Buchungsstatus. Über **+** erhält eine weitere Packung beim Einlagern das
+MHD der letzten Packung dieser Zeile. Ein Kamerascan beginnt mit leerem MHD.
+Über **−** lässt sich eine Packung zurücknehmen. Bei verschiedenen Daten öffnet
+sich die Packungsauswahl. Der Papierkorb nimmt die ganze Zeile nach Bestätigung
+zurück. Korrekturen in der Liste oben ändern den aktiven Scan nicht.
+
+Mit **Licht** lässt sich die Kamera-LED ein- und ausschalten. Der Regler im
+Bild ändert die Helligkeit. Beim Verlassen des Scanners geht die LED aus.
+Das iPhone merkt sich die gewählte Helligkeit.
+
 Jede Packung bleibt einzeln auswählbar. Eindeutige EANs werden sofort gebucht,
 bei unbekanntem Nettoinhalt als ein Stück.
 Bei aktiviertem MHD auf das Datum tippen. Die lokale Erkennung liest Tag, Monat

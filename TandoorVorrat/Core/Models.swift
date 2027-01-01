@@ -107,8 +107,11 @@ struct Pack: Codable, Identifiable {
     var lookup: String?
     var photoMode: String?
     var localDate: String?
+    var pendingDate: UUID?
     var sent = false
     var cancelling = false
+    // A queued clear is an explicit nil, even while the server still reports the old date.
+    var expiry: String? { pendingDate != nil ? localDate : job?.expires ?? localDate }
     var title: String { draft?.name ?? job?.name ?? barcode ?? "Foto" }
     var active: Bool { job?.status != "cancelled" }
     var incoming: Bool { direction == "add" }
@@ -163,16 +166,60 @@ struct Journal: Codable {
         return visible.compactMap { seen.insert($0.group).inserted ? grouped[$0.group] : nil }
     }
 
-    mutating func append(_ cmd: Command, to group: UUID? = nil) {
+    mutating func append(_ cmd: Command) {
         let last = packs.first(where: \.active)
         let reuse = cmd.barcode != nil && last?.barcode == cmd.barcode && last?.location == cmd.location
             && last?.direction == cmd.direction && last?.group == currentGroup
             && last?.cancelling == false && last?.job?.status != "failed" && last?.job?.status != "uncertain"
-        let groupID = group ?? (reuse ? last?.group : nil) ?? cmd.item
+        let groupID = (reuse ? last?.group : nil) ?? cmd.item
         currentGroup = groupID
         packs.insert(Pack(id: cmd.item, group: groupID, direction: cmd.direction ?? "add",
                           location: cmd.location ?? selected, barcode: cmd.barcode), at: 0)
         outgoing.append(cmd)
+    }
+
+    // Only an explicit + copies the date. Editing history must not change the live scan.
+    mutating func duplicate(group: UUID) -> Pack? {
+        guard let index = packs.firstIndex(where: { $0.group == group && $0.active }),
+              !packs[index].cancelling else { return nil }
+        let source = packs[index]
+        var copy = Pack(id: UUID(), group: group, direction: source.direction,
+                        location: source.location, barcode: source.barcode)
+        if source.incoming { copy.localDate = source.expiry }
+        if let code = source.barcode {
+            outgoing.append(Command(item: copy.id, kind: "scan", location: copy.location,
+                                    direction: copy.direction, barcode: code, expires: copy.localDate))
+        } else {
+            copy.draft = source.draft ?? Details(name: source.job?.name ?? "", brand: source.job?.brand,
+                       package_amount: source.job?.package_amount, package_unit: source.job?.package_unit)
+        }
+        packs.insert(copy, at: index)
+        return copy
+    }
+
+    mutating func enqueue(_ cmd: Command) {
+        if let i = packs.firstIndex(where: { $0.id == cmd.item }) {
+            packs[i].error = nil
+            if cmd.kind == "confirm" { packs[i].draft = cmd.details }
+            if cmd.kind == "date" {
+                packs[i].pendingDate = cmd.id
+                packs[i].localDate = cmd.expires
+            }
+        }
+        outgoing.append(cmd)
+    }
+
+    mutating func reject(_ cmd: Command, reason: String) {
+        if let i = packs.firstIndex(where: { $0.id == cmd.item }) {
+            packs[i].error = reason
+            packs[i].cancelling = false
+            if packs[i].pendingDate == cmd.id {
+                packs[i].pendingDate = nil
+                packs[i].localDate = nil
+            }
+        }
+        if adjustment == cmd.item { adjustment = nil }
+        outgoing.removeAll { $0.id == cmd.id }
     }
 
     mutating func receive(_ state: Job, stream: Bool) {
@@ -180,6 +227,15 @@ struct Journal: Codable {
         if state.id == adjustment && state.seq > (result?.seq ?? -1) { result = state }
         guard let i = packs.firstIndex(where: { $0.id == state.id }), state.seq > (packs[i].job?.seq ?? -1) else { return }
         if state.status == "failed" || state.status == "uncertain" { packs[i].cancelling = false }
+        if let pending = packs[i].pendingDate {
+            if state.last == pending || (state.expires == packs[i].localDate &&
+                !outgoing.contains(where: { $0.id == pending })) {
+                packs[i].pendingDate = nil
+                packs[i].localDate = nil
+            }
+        } else if state.status == "booked" || state.status == "cancelled" {
+            packs[i].localDate = nil
+        }
         packs[i].job = state
         packs[i].error = nil
     }

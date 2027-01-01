@@ -8,6 +8,7 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
     private let queue = DispatchQueue(label: "Vorrat.Capture", qos: .userInitiated)
     private let photos = AVCapturePhotoOutput()
     private var device: AVCaptureDevice?
+    private var torchAvailability: NSKeyValueObservation?
     private var gate = ScanGate()
     private var running = false
     private var lastFrame = 0.0
@@ -23,6 +24,9 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
     @Published var held = false
     @Published var point: CGPoint?
     @Published var taking = false
+    @Published private(set) var torchAvailable = false
+    @Published private(set) var torchOn = false
+    @Published private(set) var lightError = false
 
     func bind(_ layer: AVCaptureVideoPreviewLayer) {
         preview = layer
@@ -37,10 +41,16 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
         queue.async {
             self.running = value
             guard value else {
+                if let device = self.device, device.torchMode == .on { self.applyLight(nil) }
                 if self.session.isRunning { self.session.stopRunning() }
                 self.dateRequest = nil
                 self.gate.interrupt()
-                DispatchQueue.main.async { self.point = nil }
+                DispatchQueue.main.async {
+                    self.point = nil
+                    self.torchOn = false
+                    self.torchAvailable = false
+                    self.lightError = false
+                }
                 return
             }
             switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -87,6 +97,11 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
             photos.maxPhotoQualityPrioritization = .balanced
             session.commitConfiguration()
             device = camera
+            if camera.hasTorch {
+                torchAvailability = camera.observe(\.isTorchAvailable, options: [.new]) { [weak self] _, _ in
+                    self?.queue.async { [weak self] in self?.updateLight() }
+                }
+            }
             if (try? camera.lockForConfiguration()) != nil {
                 if camera.isFocusModeSupported(.continuousAutoFocus) { camera.focusMode = .continuousAutoFocus }
                 if camera.isExposureModeSupported(.continuousAutoExposure) { camera.exposureMode = .continuousAutoExposure }
@@ -97,7 +112,57 @@ final class Camera: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDe
             }
         }
         session.startRunning()
+        updateLight()
         DispatchQueue.main.async { self.warning = "" }
+    }
+
+    private func updateLight(failed: Bool = false) {
+        guard let device else { return }
+        let available = running && session.isRunning && device.hasTorch &&
+            device.isTorchAvailable && device.isTorchModeSupported(.on)
+        let active = available && device.torchMode == .on
+        DispatchQueue.main.async {
+            self.torchAvailable = available
+            self.torchOn = active
+            self.lightError = failed
+        }
+    }
+
+    func toggleLight(level: Double) {
+        queue.async {
+            guard self.running, self.session.isRunning, let device = self.device else { return }
+            self.applyLight(device.torchMode == .on ? nil : level)
+        }
+    }
+
+    func adjustLight(_ level: Double) {
+        queue.async {
+            guard self.running, self.session.isRunning, self.device?.torchMode == .on else { return }
+            self.applyLight(level)
+        }
+    }
+
+    private func applyLight(_ level: Double?) {
+        guard let device, device.hasTorch else { return }
+        do {
+            if let level {
+                guard device.isTorchAvailable, device.isTorchModeSupported(.on) else {
+                    updateLight(failed: true)
+                    return
+                }
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                try device.setTorchModeOn(level: Float(min(1, max(0.1, level))))
+            } else {
+                try device.lockForConfiguration()
+                defer { device.unlockForConfiguration() }
+                device.torchMode = .off
+            }
+            // A change in illumination is not evidence that the package left the frame.
+            gate.interrupt()
+            suppressUntil = max(suppressUntil, CACurrentMediaTime() + 0.7)
+            updateLight()
+        } catch { updateLight(failed: true) }
     }
 
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject],
